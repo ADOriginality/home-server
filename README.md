@@ -1,1 +1,36 @@
-# home-server
+# DriveFlix
+
+A private, portable media server that lives entirely on one external drive:
+plug the drive into any Windows PC, double click one EXE, and your own DVD
+collection is browsable and playable in a browser.
+
+- Full spec and phased plan: [docs/LAUNCH.md](docs/LAUNCH.md)
+- Hands-on checks for the real drive and phone: [docs/VERIFY_AT_HOME.md](docs/VERIFY_AT_HOME.md)
+- Notes for Claude Code: [CLAUDE.md](CLAUDE.md)
+
+## Status
+
+Phase 0 (skeleton) is in place: Go server with an embedded React page,
+paths resolved relative to the EXE, YAML config, SQLite with migrations,
+logs on the drive, and a GitHub Actions workflow that builds and smoke tests
+the Windows drive package.
+
+## Development (no Windows needed)
+
+Requires Go (the version in `go.mod` downloads automatically) and Node 22.
+
+```sh
+(cd web && npm ci && npm run build)       # build the UI that gets embedded
+go run ./cmd/driveflix --root ./dev-drive # serve http://127.0.0.1:8484
+go test ./... && (cd web && npm test)     # all tests
+./scripts/build.sh                        # dist/drive/DriveFlix/DriveFlix.exe
+```
+
+For UI work, run the Go server as above and `cd web && npm run dev` in a
+second terminal; Vite proxies `/api` to the Go server.
+
+## Releases
+
+Every push builds and tests on `windows-latest`, adds a pinned ffmpeg build,
+zips the drive folder and smoke tests it under two drive letters. Pushes to
+`main` also publish `DriveFlix-drive.zip` on the Releases page.

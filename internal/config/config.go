@@ -1,0 +1,123 @@
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Config mirrors config/driveflix.yaml. Library paths are relative to Root.
+type Config struct {
+	Server  ServerConfig  `yaml:"server"`
+	Library LibraryConfig `yaml:"library"`
+	TMDB    TMDBConfig    `yaml:"tmdb"`
+	Remote  RemoteConfig  `yaml:"remote"`
+	Log     LogConfig     `yaml:"log"`
+}
+
+type ServerConfig struct {
+	// Port for the local (and optional LAN) listener.
+	Port int `yaml:"port"`
+	// BindLAN listens on every interface instead of 127.0.0.1 only.
+	BindLAN bool `yaml:"bind_lan"`
+}
+
+type LibraryConfig struct {
+	Movies string `yaml:"movies"`
+	Shows  string `yaml:"shows"`
+}
+
+type TMDBConfig struct {
+	// APIKey can also come from the DRIVEFLIX_TMDB_API_KEY environment variable.
+	APIKey string `yaml:"api_key"`
+}
+
+type RemoteConfig struct {
+	Enabled  bool   `yaml:"enabled"`
+	Hostname string `yaml:"hostname"`
+}
+
+type LogConfig struct {
+	// Level is one of debug, info, warn, error.
+	Level string `yaml:"level"`
+}
+
+// Default returns the settings used on first run.
+func Default() Config {
+	return Config{
+		Server:  ServerConfig{Port: 8484},
+		Library: LibraryConfig{Movies: "Media/Movies", Shows: "Media/Shows"},
+		Remote:  RemoteConfig{Enabled: false, Hostname: "driveflix"},
+		Log:     LogConfig{Level: "info"},
+	}
+}
+
+const header = `# DriveFlix settings. Paths are relative to the DriveFlix folder,
+# so the drive works under any drive letter.
+`
+
+// Load reads the config file, creating it with defaults when missing.
+// Unknown keys are rejected so typos are caught at startup.
+func Load(file string) (Config, bool, error) {
+	cfg := Default()
+	raw, err := os.ReadFile(file)
+	created := false
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		if err := Save(file, cfg); err != nil {
+			return cfg, false, err
+		}
+		created = true
+	case err != nil:
+		return cfg, false, fmt.Errorf("read config: %w", err)
+	default:
+		dec := yaml.NewDecoder(bytes.NewReader(raw))
+		dec.KnownFields(true)
+		if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
+			return cfg, false, fmt.Errorf("parse %s: %w", file, err)
+		}
+	}
+	if k := strings.TrimSpace(os.Getenv("DRIVEFLIX_TMDB_API_KEY")); k != "" {
+		cfg.TMDB.APIKey = k
+	}
+	return cfg, created, cfg.Validate()
+}
+
+// Save writes cfg to file.
+func Save(file string, cfg Config) error {
+	out, err := yaml.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	tmp := file + ".tmp"
+	if err := os.WriteFile(tmp, append([]byte(header), out...), 0o600); err != nil {
+		return fmt.Errorf("write config: %w", err)
+	}
+	return os.Rename(tmp, file)
+}
+
+// Validate checks values that would otherwise fail in confusing ways later.
+func (c Config) Validate() error {
+	if c.Server.Port < 1 || c.Server.Port > 65535 {
+		return fmt.Errorf("server.port %d is out of range", c.Server.Port)
+	}
+	for name, rel := range map[string]string{"library.movies": c.Library.Movies, "library.shows": c.Library.Shows} {
+		if rel == "" {
+			return fmt.Errorf("%s must not be empty", name)
+		}
+		if _, err := SafeJoin("/root", rel); err != nil {
+			return fmt.Errorf("%s must be a path inside the DriveFlix folder: %w", name, err)
+		}
+	}
+	switch c.Log.Level {
+	case "debug", "info", "warn", "error":
+	default:
+		return fmt.Errorf("log.level %q must be debug, info, warn or error", c.Log.Level)
+	}
+	return nil
+}

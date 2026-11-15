@@ -1,0 +1,180 @@
+# Builds and tests DriveFlix on a real Windows machine.
+#
+# Every push and pull request: run Go and web tests on windows-latest, build
+# DriveFlix.exe, assemble the drive folder with ffmpeg, zip it, then unzip the
+# zip into a fresh folder, mount it under two different drive letters with
+# `subst`, and check /api/v1/health from each.
+#
+# Pushes to main additionally publish DriveFlix-drive.zip as a GitHub Release.
+name: build-and-release
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # ffmpeg is pinned to the BtbN 8.1 release line (GPL, includes x264).
+  # For a byte exact pin, point FFMPEG_URL at a dated autobuild asset, e.g.
+  #   https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-YYYY-MM-DD-HH-MM/ffmpeg-n8.1-...-win64-gpl-8.1.zip
+  # and set FFMPEG_SHA256. Each run prints the hash of what it downloaded.
+  FFMPEG_URL: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-gpl-8.1.zip
+  FFMPEG_SHA256: ""
+  PORT: "8484"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Version
+        id: ver
+        run: echo "version=0.0.${{ github.run_number }}+$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Install web dependencies
+        run: cd web && npm ci
+
+      - name: Web tests
+        run: cd web && npm test
+
+      - name: Build web UI
+        run: cd web && npm run build
+
+      - name: Go vet and tests (on Windows)
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: Build drive folder
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: ./scripts/build.sh
+
+      - name: Download ffmpeg
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest -Uri $env:FFMPEG_URL -OutFile ffmpeg.zip
+          $hash = (Get-FileHash ffmpeg.zip -Algorithm SHA256).Hash.ToLower()
+          Write-Host "ffmpeg.zip sha256: $hash"
+          if ($env:FFMPEG_SHA256 -and $hash -ne $env:FFMPEG_SHA256.ToLower()) {
+            throw "ffmpeg.zip hash $hash does not match pinned $env:FFMPEG_SHA256"
+          }
+          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-extract
+          $bin = Get-ChildItem ffmpeg-extract -Recurse -Directory -Filter bin | Select-Object -First 1
+          $dest = 'dist/drive/DriveFlix/bin'
+          Copy-Item (Join-Path $bin.FullName 'ffmpeg.exe') $dest
+          Copy-Item (Join-Path $bin.FullName 'ffprobe.exe') $dest
+          $license = Get-ChildItem ffmpeg-extract -Recurse -File -Filter LICENSE.txt | Select-Object -First 1
+          if ($license) { Copy-Item $license.FullName (Join-Path $dest 'ffmpeg-LICENSE.txt') }
+          $ver = (& "$dest/ffmpeg.exe" -hide_banner -version | Select-Object -First 1)
+          Write-Host $ver
+          "FFMPEG_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "FFMPEG_HASH=$hash" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Zip drive folder
+        run: |
+          cd dist/drive
+          7z a -tzip ../../DriveFlix-drive.zip DriveFlix > /dev/null
+          cd ../..
+          ls -l DriveFlix-drive.zip
+
+      - name: Smoke test the zip under two drive letters
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $env:RUNNER_TEMP 'drive'
+          Expand-Archive DriveFlix-drive.zip -DestinationPath $stage
+
+          function Test-Drive([string]$letter) {
+            subst "$($letter):" $stage
+            try {
+              $exe = "$($letter):\DriveFlix\DriveFlix.exe"
+              $sw = [Diagnostics.Stopwatch]::StartNew()
+              $p = Start-Process -FilePath $exe -PassThru -NoNewWindow `
+                -RedirectStandardOutput "$env:RUNNER_TEMP\out-$letter.log" `
+                -RedirectStandardError "$env:RUNNER_TEMP\err-$letter.log"
+              $health = $null
+              for ($i = 0; $i -lt 60 -and -not $health; $i++) {
+                Start-Sleep -Milliseconds 250
+                try { $health = Invoke-RestMethod "http://127.0.0.1:$env:PORT/api/v1/health" } catch {}
+              }
+              $sw.Stop()
+              Get-Content "$env:RUNNER_TEMP\out-$letter.log", "$env:RUNNER_TEMP\err-$letter.log" -ErrorAction SilentlyContinue
+              if (-not $health) { throw "no health response from drive $letter" }
+              Write-Host "Drive $($letter): ready in $($sw.ElapsedMilliseconds) ms -> $($health | ConvertTo-Json -Compress)"
+              if ($health.status -ne 'ok') { throw "health status $($health.status)" }
+              if (-not $health.ffmpeg -or -not $health.ffprobe) { throw "ffmpeg/ffprobe not found in bin" }
+              if ($health.schema_version -lt 1) { throw "migrations did not run" }
+              $page = Invoke-WebRequest "http://127.0.0.1:$env:PORT/" -UseBasicParsing
+              if ($page.Content -notmatch 'DriveFlix') { throw "UI not served" }
+              if ($sw.ElapsedMilliseconds -gt 10000) { throw "startup took over 10 seconds" }
+              Stop-Process -Id $p.Id -Force
+              Wait-Process -Id $p.Id -Timeout 10 -ErrorAction SilentlyContinue
+            } finally {
+              subst "$($letter):" /D
+            }
+          }
+
+          Test-Drive 'X'
+          # Same files, new letter: config, database and layout must carry over.
+          Test-Drive 'Y'
+
+          $db = Join-Path $stage 'DriveFlix\data\driveflix.db'
+          if (-not (Test-Path $db)) { throw "database was not created on the drive" }
+          $cfg = Join-Path $stage 'DriveFlix\config\driveflix.yaml'
+          if (-not (Test-Path $cfg)) { throw "config was not created on the drive" }
+          if ((Get-Content $cfg -Raw) -match '[A-Za-z]:\\') { throw "config contains an absolute drive path" }
+          Write-Host "Drive letter smoke test passed."
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DriveFlix-drive
+          path: DriveFlix-drive.zip
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          tag="build-${{ github.run_number }}"
+          {
+            echo "DriveFlix $VERSION"
+            echo
+            echo "Download DriveFlix-drive.zip and unzip it to the root of the drive."
+            echo "To update an existing drive, replace only DriveFlix.exe."
+            echo
+            echo "Commit: ${{ github.sha }}"
+            echo "Bundled: $FFMPEG_VERSION"
+            echo "ffmpeg zip sha256: $FFMPEG_HASH"
+          } > notes.md
+          gh release create "$tag" DriveFlix-drive.zip \
+            --target "${{ github.sha }}" \
+            --title "DriveFlix $VERSION" \
+            --notes-file notes.md \
+            --latest
