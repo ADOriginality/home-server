@@ -153,4 +153,3 @@ func ExtractVTT(ctx context.Context, ffmpeg, video string, streamIndex int, cach
 	}
 	return out.Bytes(), nil
 }
-

@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	stdlog "log"
 	"log/slog"
 	"net"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -80,6 +82,10 @@ func run(args []string, console io.Writer) error {
 		return err
 	}
 	defer logCloser.Close()
+	// Libraries that use the standard logger (Tailscale) write into our
+	// log at debug level instead of the console.
+	stdlog.SetFlags(0)
+	stdlog.SetOutput(slogWriter{log})
 	log.Info("starting DriveFlix", "version", version, "root", paths.Root)
 	if created {
 		log.Info("created default config", "file", paths.ConfigFile)
@@ -174,12 +180,15 @@ func run(args []string, console io.Writer) error {
 		log.Info("first run: open DriveFlix in a browser on this computer to create the admin account")
 	}
 
+	rc := &remoteCtl{ctx: appCtx, paths: paths, cfg: cfg.Remote, log: log}
+	defer rc.stop()
+
 	handler := server.New(server.Options{
 		Log: log,
 		API: api.Deps{
 			Version: version, Started: started, DB: database, Paths: paths,
 			Library: scanner, Metadata: meta, AppCtx: appCtx,
-			Auth: authSvc, Signer: auth.NewSigner(mediaKey),
+			Auth: authSvc, Signer: auth.NewSigner(mediaKey), Remote: rc,
 		},
 		UI: web.Dist(),
 	})
@@ -207,6 +216,10 @@ func run(args []string, console io.Writer) error {
 		"lan", cfg.Server.BindLAN,
 		"startup_ms", time.Since(started).Milliseconds())
 
+	// Remote access (Tailscale Funnel), if turned on.
+	rc.handler = handler
+	rc.start()
+
 	// Scan in the background so startup stays fast on big libraries.
 	scanner.RunScheduled(appCtx, time.Duration(cfg.Library.RescanMinutes)*time.Minute)
 
@@ -226,4 +239,12 @@ func run(args []string, console io.Writer) error {
 		log.Warn("forced shutdown", "err", err)
 	}
 	return nil
+}
+
+// slogWriter adapts the standard logger to slog at debug level.
+type slogWriter struct{ l *slog.Logger }
+
+func (w slogWriter) Write(p []byte) (int, error) {
+	w.l.Debug(strings.TrimSpace(string(p)))
+	return len(p), nil
 }

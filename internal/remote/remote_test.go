@@ -1,0 +1,73 @@
+package remote
+
+import (
+	"context"
+	"crypto/tls"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"testing"
+
+	"tailscale.com/ipn"
+)
+
+func TestPublicHandlerHidesAdminAndSetup(t *testing.T) {
+	var seen string
+	h := PublicHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = r.RemoteAddr
+		w.WriteHeader(200)
+	}))
+	for _, p := range []string{"/api/v1/admin/users", "/api/v1/admin", "/api/v1/auth/setup", "/admin"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", p, nil))
+		if rec.Code != 404 {
+			t.Errorf("%s reachable from the internet: %d", p, rec.Code)
+		}
+	}
+	for _, p := range []string{"/", "/api/v1/auth/login", "/api/v1/titles", "/title/3"} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", p, nil)
+		req.RemoteAddr = "127.0.0.1:1234" // what a relayed connection might look like
+		h.ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Errorf("%s: %d", p, rec.Code)
+		}
+		if seen == "127.0.0.1:1234" {
+			t.Fatal("relayed request kept a loopback address")
+		}
+		if rec.Header().Get("Strict-Transport-Security") == "" {
+			t.Error("missing HSTS")
+		}
+	}
+}
+
+type fakeConn struct{ net.Conn }
+
+func TestConnInfoFindsFunnelSource(t *testing.T) {
+	src := netip.MustParseAddrPort("203.0.113.7:51000")
+	fc := &ipn.FunnelConn{Conn: fakeConn{}, Src: src}
+	for name, c := range map[string]net.Conn{"plain": fc, "tls": tls.Server(fc, &tls.Config{})} {
+		ctx := WithConnInfo(context.Background(), c, true)
+		info, ok := Info(ctx)
+		if !ok || !info.Public || info.Src != "203.0.113.7:51000" {
+			t.Errorf("%s: %+v", name, info)
+		}
+	}
+	h := PublicHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.RemoteAddr != "203.0.113.7:51000" {
+			t.Errorf("RemoteAddr %q", r.RemoteAddr)
+		}
+	}))
+	req := httptest.NewRequest("GET", "/", nil).WithContext(WithConnInfo(context.Background(), fc, true))
+	h.ServeHTTP(httptest.NewRecorder(), req)
+}
+
+func TestStatusBeforeStart(t *testing.T) {
+	s := &Service{Hostname: "driveflix"}
+	st := s.Status()
+	if st.State != "off" || st.Hostname != "driveflix" || st.Enabled {
+		t.Fatalf("%+v", st)
+	}
+	s.Stop(context.Background()) // safe when never started
+}

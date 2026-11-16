@@ -28,6 +28,7 @@ type Deps struct {
 	Metadata *metadata.Worker
 	Auth     *auth.Service
 	Signer   *auth.Signer
+	Remote   RemoteControl
 	// AppCtx lives as long as the server; background jobs started from a
 	// request use it so they outlive the request but stop on shutdown.
 	AppCtx context.Context
@@ -91,6 +92,10 @@ func Router(d Deps) http.Handler {
 		r.Post("/sessions/revoke-all", d.revokeAll)
 		r.Get("/auth-log", d.authLog)
 		r.Post("/login-pause/resume", d.resumeLogins)
+		if d.Remote != nil {
+			r.Get("/remote", d.remoteStatus)
+			r.Post("/remote", d.configureRemote)
+		}
 		if d.Library != nil {
 			r.Get("/library", d.librarySummary)
 			r.Post("/scan", d.startScan)

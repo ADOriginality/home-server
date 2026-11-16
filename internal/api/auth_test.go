@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/adoriginality/home-server/internal/remote"
 )
 
 func send(h http.Handler, method, target, remote, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
@@ -142,5 +144,17 @@ func TestStateChangesNeedXHR(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("cross site style POST accepted: %d", rec.Code)
+	}
+}
+
+func TestFunnelVisitorIsNeverLocal(t *testing.T) {
+	req := httptest.NewRequest("GET", "/", nil)
+	req.RemoteAddr = "127.0.0.1:5"
+	if !isLocal(req) {
+		t.Fatal("loopback should be local")
+	}
+	ctx := remote.WithConnInfo(req.Context(), nil, true)
+	if isLocal(req.WithContext(ctx)) {
+		t.Fatal("a Funnel request must never count as this PC")
 	}
 }

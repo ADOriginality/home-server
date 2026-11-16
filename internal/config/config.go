@@ -43,6 +43,9 @@ type TMDBConfig struct {
 type RemoteConfig struct {
 	Enabled  bool   `yaml:"enabled"`
 	Hostname string `yaml:"hostname"`
+	// AuthKey is a Tailscale auth key, only needed for the first connection;
+	// after that the node's identity is kept in data/tailscale.
+	AuthKey string `yaml:"auth_key"`
 }
 
 type LogConfig struct {
@@ -126,4 +129,27 @@ func (c Config) Validate() error {
 		return fmt.Errorf("log.level %q must be debug, info, warn or error", c.Log.Level)
 	}
 	return nil
+}
+
+// Update reads the config file as stored (ignoring environment overrides),
+// applies fn and writes it back, so settings changed in the app never copy
+// an environment-only secret onto the drive.
+func Update(file string, fn func(*Config)) (Config, error) {
+	cfg := Default()
+	raw, err := os.ReadFile(file)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return cfg, err
+	}
+	if len(raw) > 0 {
+		dec := yaml.NewDecoder(bytes.NewReader(raw))
+		dec.KnownFields(true)
+		if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
+			return cfg, fmt.Errorf("parse %s: %w", file, err)
+		}
+	}
+	fn(&cfg)
+	if err := cfg.Validate(); err != nil {
+		return cfg, err
+	}
+	return cfg, Save(file, cfg)
 }

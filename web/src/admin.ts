@@ -9,3 +9,17 @@ export const updateUser = (id: number, p: Partial<{ username: string; password: 
 export const revokeSessions = (id: number) => post<void>(`/api/v1/admin/users/${id}/revoke-sessions`);
 export const fetchAuthLog = () => get<{ attempts: Attempt[]; login_paused_until?: string }>("/api/v1/admin/auth-log");
 export const resumeLogins = () => post<void>("/api/v1/admin/login-pause/resume");
+
+export interface RemoteStatus {
+  enabled: boolean;
+  state: "off" | "starting" | "needs_login" | "running" | "error";
+  hostname: string;
+  public_url?: string;
+  tailnet_url?: string;
+  login_url?: string;
+  error?: string;
+  funnel_ok: boolean;
+}
+
+export const fetchRemote = () => get<RemoteStatus>("/api/v1/admin/remote");
+export const configureRemote = (enabled: boolean, auth_key = "") => post<RemoteStatus>("/api/v1/admin/remote", { enabled, auth_key });
