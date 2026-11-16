@@ -1,0 +1,163 @@
+// Command driveflix is the portable media server. It runs entirely from the
+// folder that holds the executable (or --root in development).
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/adoriginality/home-server/internal/api"
+	"github.com/adoriginality/home-server/internal/config"
+	"github.com/adoriginality/home-server/internal/db"
+	"github.com/adoriginality/home-server/internal/logging"
+	"github.com/adoriginality/home-server/internal/server"
+	"github.com/adoriginality/home-server/web"
+)
+
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "dev"
+
+func main() {
+	if err := run(os.Args[1:], os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "DriveFlix could not start:", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string, console io.Writer) error {
+	fs := flag.NewFlagSet("driveflix", flag.ContinueOnError)
+	rootFlag := fs.String("root", "", "drive root folder (default: the folder holding this program)")
+	portFlag := fs.Int("port", 0, "override server.port from the config file")
+	showVersion := fs.Bool("version", false, "print version and exit")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *showVersion {
+		fmt.Fprintln(console, "DriveFlix", version)
+		return nil
+	}
+
+	started := time.Now()
+	root, err := config.ResolveRoot(*rootFlag)
+	if err != nil {
+		return err
+	}
+	paths := config.NewPaths(root)
+	if err := os.MkdirAll(paths.ConfigDir, 0o755); err != nil {
+		return fmt.Errorf("create config folder: %w", err)
+	}
+	cfg, created, err := config.Load(paths.ConfigFile)
+	if err != nil {
+		return err
+	}
+	if *portFlag != 0 {
+		cfg.Server.Port = *portFlag
+		if err := cfg.Validate(); err != nil {
+			return err
+		}
+	}
+	if err := paths.EnsureLayout(&cfg); err != nil {
+		return err
+	}
+
+	log, logCloser, err := logging.Setup(paths.Logs, cfg.Log.Level, console)
+	if err != nil {
+		return err
+	}
+	defer logCloser.Close()
+	log.Info("starting DriveFlix", "version", version, "root", paths.Root)
+	if created {
+		log.Info("created default config", "file", paths.ConfigFile)
+	}
+
+	if err := paths.ResetTranscode(); err != nil {
+		log.Warn("could not clear old transcode files", "err", err)
+	}
+
+	database, err := db.Open(paths.DB)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := database.Close(); err != nil {
+			log.Error("closing database", "err", err)
+		} else {
+			log.Info("database closed cleanly")
+		}
+	}()
+	ctx := context.Background()
+	if err := database.IntegrityCheck(ctx); err != nil {
+		// Restoring from data/backups arrives with the backup job (Phase 7).
+		log.Error("database integrity check failed", "err", err)
+	}
+	applied, err := database.Migrate(ctx)
+	if err != nil {
+		return err
+	}
+	if len(applied) > 0 {
+		log.Info("applied database migrations", "versions", applied)
+	}
+
+	for _, tool := range []string{"ffmpeg", "ffprobe"} {
+		if _, err := os.Stat(paths.Tool(tool)); err != nil {
+			log.Warn("bundled tool missing; playback features will be limited", "tool", tool, "expected", paths.Tool(tool))
+		}
+	}
+
+	handler := server.New(server.Options{
+		Log: log,
+		API: api.Deps{Version: version, Started: started, DB: database, Paths: paths},
+		UI:  web.Dist(),
+	})
+
+	host := "127.0.0.1"
+	if cfg.Server.BindLAN {
+		host = "" // all interfaces
+	}
+	addr := net.JoinHostPort(host, strconv.Itoa(cfg.Server.Port))
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("listen on %s (is DriveFlix already running, or is the port in use?): %w", addr, err)
+	}
+	srv := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
+
+	errCh := make(chan error, 1)
+	go func() { errCh <- srv.Serve(ln) }()
+	log.Info("DriveFlix is ready",
+		"url", fmt.Sprintf("http://127.0.0.1:%d", cfg.Server.Port),
+		"lan", cfg.Server.BindLAN,
+		"startup_ms", time.Since(started).Milliseconds())
+
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	select {
+	case sig := <-stop:
+		log.Info("shutting down", "signal", sig.String())
+	case err := <-errCh:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		log.Warn("forced shutdown", "err", err)
+	}
+	return nil
+}

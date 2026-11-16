@@ -1,0 +1,15 @@
+# Build output
+/dist/
+/web/dist/*
+!/web/dist/.gitkeep
+/web/node_modules/
+*.exe
+
+# Stand-in drive: only the README is tracked
+/dev-drive/*
+!/dev-drive/README.md
+
+# Local tooling
+*.log
+.DS_Store
+Thumbs.db

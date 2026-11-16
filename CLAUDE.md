@@ -1,0 +1,52 @@
+# CLAUDE.md — DriveFlix
+
+Portable personal media server. One Windows EXE that runs entirely from an
+external drive, serves a Netflix-style web UI, streams remotely over an
+embedded Tailscale node, and lets 2 users download MP4s for offline viewing.
+Full spec: docs/LAUNCH.md. Read it before starting any phase.
+
+## Stack
+- Go 1.26+ (pinned in go.mod), chi, CGO_ENABLED=0, target windows/amd64 (also builds on linux for tests)
+- SQLite via modernc.org/sqlite, WAL mode, numbered SQL migrations embedded
+- YAML config via gopkg.in/yaml.v3; logging via stdlib log/slog
+- Web: React + Vite + TypeScript + Tailwind in /web, built output embedded with go:embed
+- Player: native <video> + hls.js
+- ffmpeg/ffprobe called as external processes from ./bin relative to the EXE
+- Remote: tailscale.com/tsnet, ListenFunnel for the public player (no app for viewers), admin on tailnet/localhost only, state dir ./data/tailscale
+- Auth: argon2id (m=19456 KiB, t=2, p=1), session cookies, signed media URLs
+
+## Layout
+/cmd/driveflix      main package
+/internal/config    paths (relative to os.Executable), YAML config
+/internal/db        migrations, queries
+/internal/logging   slog setup, writes to data/logs
+/internal/server    HTTP server, router, middleware, embedded UI
+/internal/library   scanner, filename parser, ffprobe
+/internal/metadata  TMDB client, image cache
+/internal/auth      users, sessions, rate limit, lockout
+/internal/stream    direct play, HLS sessions, encoder detection
+/internal/download  downloads, mobile copies
+/internal/remote    tsnet
+/internal/api       HTTP handlers, /api/v1
+/web                frontend (web/embed.go embeds web/dist)
+/dist/drive         assembled drive folder for release
+/dev-drive          stand-in drive root for cloud development
+
+## Rules
+- Never write outside the EXE's folder. No registry, no AppData, no installers.
+- Store every media path relative to the drive root (forward slashes).
+- Every file-serving handler must resolve and verify the path stays inside Media/ or data/
+  (use config.SafeJoin).
+- Work one phase at a time from docs/LAUNCH.md "Phased build plan". Finish its gate,
+  run `go test ./...` and `npm test`, then stop and summarize for Anthony.
+- Add every check that needs the real drive or a phone to docs/VERIFY_AT_HOME.md.
+- Ask before adding any dependency not listed above.
+- Keep the EXE (without ffmpeg) under 50 MB.
+- No em dashes in UI copy or docs written for Anthony.
+
+## Commands
+- Build:  ./scripts/build.sh   (web build, then go build -o dist/drive/DriveFlix/DriveFlix.exe)
+- Test:   go test ./... && (cd web && npm test)
+- Run dev: (cd web && npm run build) && go run ./cmd/driveflix --root ./dev-drive
+- Release: push to main; .github/workflows/release.yml builds on windows-latest and publishes DriveFlix-drive.zip
+- Built entirely in Claude Code cloud: no local checkout; real drive checks go in docs/VERIFY_AT_HOME.md
