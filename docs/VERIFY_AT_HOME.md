@@ -222,6 +222,17 @@ One time setup (about 10 minutes, free):
    **Connected** and shows an address like
    `https://driveflix.your-tailnet.ts.net`.
 
+If something goes wrong:
+- "Funnel is not allowed for this device yet": add the `nodeAttrs` funnel
+  line in the Tailscale access controls (above). DriveFlix retries every
+  minute, so there is no need to restart it.
+- Phone shows "can't provide a secure connection" / ERR_SSL_PROTOCOL_ERROR:
+  the HTTPS certificate is not issued yet. Admin, Watch from anywhere shows
+  "Getting the secure (HTTPS) certificate" until it is ready (usually under
+  2 minutes, the first time only). Also check that HTTPS Certificates is on
+  in the Tailscale DNS page, and that the phone's Tailscale app or VPN (if
+  any) is turned off for this test.
+
 Checks:
 - [ ] On your phone, turn Wi-Fi off (cellular only) and open the address in
       Safari or Chrome. The DriveFlix sign in page loads with a padlock
