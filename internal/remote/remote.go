@@ -38,6 +38,10 @@ type Status struct {
 	LoginURL   string `json:"login_url,omitempty"`
 	Error      string `json:"error,omitempty"`
 	FunnelOK   bool   `json:"funnel_ok"`
+	// CertReady is true once the HTTPS certificate for the public address
+	// has been issued; until then phones may show a secure connection error.
+	CertReady bool   `json:"cert_ready"`
+	CertError string `json:"cert_error,omitempty"`
 }
 
 // Service runs the embedded Tailscale node.
@@ -163,19 +167,67 @@ func (s *Service) run(ctx context.Context) {
 		s.logf(slog.LevelWarn)("tailnet listener: %v", err)
 	}
 
-	// Public listener: Funnel on 443, internet only.
-	ln, err := srv.ListenFunnel("tcp", ":443", tsnet.FunnelOnly())
-	if err != nil {
+	// Get the HTTPS certificate now, so the first visitor does not wait
+	// (or see a secure connection error) while it is issued.
+	go s.prefetchCert(ctx, lc, host)
+
+	// Public listener: Funnel on 443, internet only. If Funnel is not
+	// allowed yet (tailnet policy), keep trying every minute, so fixing the
+	// policy in the Tailscale console is enough.
+	for {
+		ln, err := srv.ListenFunnel("tcp", ":443", tsnet.FunnelOnly())
+		if err == nil {
+			s.serve(ln, s.Public, true)
+			s.set(func(x *Status) { x.FunnelOK, x.PublicURL, x.Error = true, "https://"+host, "" })
+			s.logf(slog.LevelInfo)("DriveFlix is on the internet at https://%s", host)
+			return
+		}
 		s.set(func(x *Status) {
 			x.Error = "Funnel is not allowed for this device yet: " + err.Error() +
-				". In the Tailscale admin console, allow Funnel in the access controls (nodeAttrs \"funnel\")."
+				" In the Tailscale admin console, allow Funnel in the access controls (nodeAttrs \"funnel\"). DriveFlix tries again every minute."
 		})
 		s.logf(slog.LevelWarn)("funnel: %v", err)
-		return
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Minute):
+		}
 	}
-	s.serve(ln, s.Public, true)
-	s.set(func(x *Status) { x.FunnelOK, x.PublicURL = true, "https://"+host })
-	s.logf(slog.LevelInfo)("DriveFlix is on the internet at https://%s", host)
+}
+
+// certFetcher is the part of the Tailscale local client used for certificates.
+type certFetcher interface {
+	CertPair(ctx context.Context, domain string) (certPEM, keyPEM []byte, err error)
+}
+
+// prefetchCert asks Tailscale for the site's HTTPS certificate, retrying
+// until it succeeds, and reports progress in Status.
+func (s *Service) prefetchCert(ctx context.Context, lc certFetcher, host string) {
+	s.set(func(x *Status) { x.CertReady, x.CertError = false, "" })
+	for attempt := 0; ; attempt++ {
+		cctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+		_, _, err := lc.CertPair(cctx, host)
+		cancel()
+		if err == nil {
+			s.set(func(x *Status) { x.CertReady, x.CertError = true, "" })
+			s.logf(slog.LevelInfo)("HTTPS certificate ready for %s", host)
+			return
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		s.set(func(x *Status) { x.CertError = "Could not get the HTTPS certificate yet: " + err.Error() })
+		s.logf(slog.LevelWarn)("certificate for %s: %v", host, err)
+		wait := time.Duration(attempt+1) * 30 * time.Second
+		if wait > 5*time.Minute {
+			wait = 5 * time.Minute
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
 }
 
 func (s *Service) fail(err error) {

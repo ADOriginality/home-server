@@ -22,7 +22,8 @@ export default function RemotePanel() {
     void load();
   }, [load]);
   useEffect(() => {
-    if (!st || (st.state !== "starting" && st.state !== "needs_login" && !(st.state === "running" && !st.funnel_ok && !st.error))) return;
+    const settling = st && st.state === "running" && (!st.funnel_ok || !st.cert_ready);
+    if (!st || (st.state !== "starting" && st.state !== "needs_login" && !settling)) return;
     const id = window.setInterval(() => void load(), 2000);
     return () => window.clearInterval(id);
   }, [st, load]);
@@ -43,7 +44,7 @@ export default function RemotePanel() {
     <Card title="Watch from anywhere">
       <dl className="mb-4 grid grid-cols-[8rem_1fr] gap-y-2">
         <dt className="text-zinc-500">Status</dt>
-        <dd className={st.state === "running" && st.funnel_ok ? "text-green-400" : st.state === "error" ? "text-red-400" : "text-zinc-200"}>
+        <dd className={st.state === "running" && st.funnel_ok && st.cert_ready ? "text-green-400" : st.state === "error" ? "text-red-400" : "text-zinc-200"}>
           {stateText[st.state]}
         </dd>
         {st.public_url && (
@@ -79,6 +80,13 @@ export default function RemotePanel() {
         </p>
       )}
       {st.error && <p className="mb-3 text-amber-300">{st.error}</p>}
+      {st.funnel_ok && !st.cert_ready && (
+        <p className="mb-3 text-zinc-300">
+          Getting the secure (HTTPS) certificate for this address. This takes up to a few minutes the first time; until then phones may
+          show a "secure connection" error.
+        </p>
+      )}
+      {st.cert_error && <p className="mb-3 text-amber-300">{st.cert_error}</p>}
       {error && <p role="alert" className="mb-3 text-red-400">{error}</p>}
 
       {st.enabled ? (

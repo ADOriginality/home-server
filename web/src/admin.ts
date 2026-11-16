@@ -19,6 +19,8 @@ export interface RemoteStatus {
   login_url?: string;
   error?: string;
   funnel_ok: boolean;
+  cert_ready: boolean;
+  cert_error?: string;
 }
 
 export const fetchRemote = () => get<RemoteStatus>("/api/v1/admin/remote");

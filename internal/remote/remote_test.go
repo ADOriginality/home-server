@@ -3,11 +3,13 @@ package remote
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"testing"
+	"time"
 
 	"tailscale.com/ipn"
 )
@@ -70,4 +72,38 @@ func TestStatusBeforeStart(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 	s.Stop(context.Background()) // safe when never started
+}
+
+type flakyCerts struct{ fails int }
+
+func (f *flakyCerts) CertPair(context.Context, string) ([]byte, []byte, error) {
+	if f.fails > 0 {
+		f.fails--
+		return nil, nil, errors.New("acme: try again")
+	}
+	return []byte("cert"), []byte("key"), nil
+}
+
+func TestPrefetchCertReportsProgress(t *testing.T) {
+	s := &Service{Hostname: "driveflix"}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// Success on the first try.
+	s.prefetchCert(ctx, &flakyCerts{}, "driveflix.x.ts.net")
+	if st := s.Status(); !st.CertReady || st.CertError != "" {
+		t.Fatalf("%+v", st)
+	}
+	// A failure is reported, and cancelling stops the retries.
+	s2 := &Service{}
+	done := make(chan struct{})
+	go func() { s2.prefetchCert(ctx, &flakyCerts{fails: 100}, "h"); close(done) }()
+	deadline := time.Now().Add(2 * time.Second)
+	for s2.Status().CertError == "" && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if s2.Status().CertError == "" || s2.Status().CertReady {
+		t.Fatalf("%+v", s2.Status())
+	}
+	cancel()
+	<-done
 }
