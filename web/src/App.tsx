@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { fetchHealth, formatUptime, type Health } from "./health";
+import LibraryPanel from "./LibraryPanel";
 
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
@@ -16,10 +17,10 @@ export default function App() {
   }, []);
 
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-8 px-4 text-zinc-100">
+    <main className="flex min-h-dvh flex-col items-center gap-8 px-4 py-12 text-zinc-100">
       <h1 className="text-5xl font-black tracking-tight text-red-600 sm:text-6xl">DriveFlix</h1>
       <p className="max-w-md text-center text-zinc-400">
-        Your movies and shows, straight from the drive. The library is coming soon.
+        Your movies and shows, straight from the drive. The full library view is coming soon.
       </p>
 
       <section className="w-full max-w-sm rounded-xl bg-zinc-900 p-5 text-sm ring-1 ring-zinc-800">
@@ -45,6 +46,8 @@ export default function App() {
           </dl>
         )}
       </section>
+
+      <LibraryPanel />
     </main>
   );
 }

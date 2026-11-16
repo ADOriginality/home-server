@@ -1,0 +1,162 @@
+import { useCallback, useEffect, useState } from "react";
+import {
+  describeScan,
+  fetchSummary,
+  fetchTitles,
+  showSize,
+  startScan,
+  titleLabel,
+  type FileNote,
+  type LibrarySummary,
+  type TitleItem,
+} from "./library";
+
+export default function LibraryPanel() {
+  const [summary, setSummary] = useState<LibrarySummary | null>(null);
+  const [titles, setTitles] = useState<TitleItem[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [requested, setRequested] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [s, t] = await Promise.all([fetchSummary(), fetchTitles()]);
+      setSummary(s);
+      setTitles(t);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // While a scan runs, refresh every 2 seconds.
+  const scanning = (summary?.scanning ?? false) || requested;
+  useEffect(() => {
+    if (!scanning) return;
+    const id = window.setInterval(() => {
+      void load().then(() => setRequested(false));
+    }, 2000);
+    return () => window.clearInterval(id);
+  }, [scanning, load]);
+
+  const onScan = async () => {
+    setRequested(true);
+    try {
+      await startScan();
+    } catch (e) {
+      setRequested(false);
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const movies = titles.filter((t) => t.kind === "movie");
+  const shows = titles.filter((t) => t.kind === "show");
+
+  return (
+    <section className="w-full max-w-2xl rounded-xl bg-zinc-900 p-5 text-sm ring-1 ring-zinc-800">
+      <div className="mb-4 flex items-center justify-between gap-4">
+        <h2 className="font-semibold text-zinc-200">Library</h2>
+        <button
+          type="button"
+          onClick={onScan}
+          disabled={scanning}
+          className="min-h-11 rounded-lg bg-red-600 px-4 font-semibold text-white hover:bg-red-500 disabled:cursor-wait disabled:opacity-60"
+        >
+          {scanning ? "Scanning..." : "Scan now"}
+        </button>
+      </div>
+
+      {error && <p className="mb-3 text-red-400">{error}</p>}
+      {!summary && !error && <p className="text-zinc-500">Loading...</p>}
+
+      {summary && (
+        <>
+          <dl className="mb-3 grid grid-cols-3 gap-3 text-center">
+            <Stat label="Movies" value={summary.movies} />
+            <Stat label="Shows" value={summary.shows} />
+            <Stat label="Episodes" value={summary.episodes} />
+          </dl>
+          <p className="mb-5 text-zinc-400">{describeScan(summary.last_scan, scanning)}</p>
+
+          {titles.length === 0 && (
+            <p className="text-zinc-400">
+              No videos found yet. Put movies in <code className="text-zinc-200">Media\Movies</code> and shows in{" "}
+              <code className="text-zinc-200">Media\Shows</code>, then press Scan now.
+            </p>
+          )}
+
+          <TitleList heading="Movies" items={movies} detail={() => ""} />
+          <TitleList heading="Shows" items={shows} detail={showSize} />
+
+          <FileNotes
+            heading="Files DriveFlix could not sort"
+            hint="Rename these to match the examples in the README.txt files inside Media\Movies and Media\Shows."
+            notes={summary.unplaced}
+          />
+          <FileNotes
+            heading="Files DriveFlix could not read"
+            hint="These may be damaged or still copying. They will be checked again when they change."
+            notes={summary.problems}
+          />
+        </>
+      )}
+    </section>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-lg bg-zinc-800/60 py-3">
+      <dd className="text-2xl font-bold text-zinc-100">{value}</dd>
+      <dt className="text-xs text-zinc-500">{label}</dt>
+    </div>
+  );
+}
+
+function TitleList({
+  heading,
+  items,
+  detail,
+}: {
+  heading: string;
+  items: TitleItem[];
+  detail: (t: TitleItem) => string;
+}) {
+  if (items.length === 0) return null;
+  return (
+    <div className="mb-5">
+      <h3 className="mb-2 text-xs font-semibold tracking-wide text-zinc-500 uppercase">{heading}</h3>
+      <ul className="divide-y divide-zinc-800">
+        {items.map((t) => (
+          <li key={t.id} className="flex justify-between gap-4 py-2">
+            <span className="text-zinc-100">{titleLabel(t)}</span>
+            <span className="shrink-0 text-zinc-500">{detail(t)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function FileNotes({ heading, hint, notes }: { heading: string; hint: string; notes: FileNote[] }) {
+  if (notes.length === 0) return null;
+  return (
+    <div className="mb-5 rounded-lg bg-amber-950/40 p-3 ring-1 ring-amber-900/60">
+      <h3 className="font-semibold text-amber-300">
+        {heading} ({notes.length})
+      </h3>
+      <p className="mb-2 text-xs text-amber-200/70">{hint}</p>
+      <ul className="space-y-2">
+        {notes.map((n) => (
+          <li key={n.rel_path}>
+            <div className="break-all text-zinc-200">{n.rel_path}</div>
+            <div className="text-xs text-zinc-400">{n.reason}</div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

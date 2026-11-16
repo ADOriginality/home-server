@@ -38,13 +38,13 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -63,16 +63,6 @@ jobs:
       - name: Build web UI
         run: cd web && npm run build
 
-      - name: Go vet and tests (on Windows)
-        run: |
-          go vet ./...
-          go test ./...
-
-      - name: Build drive folder
-        env:
-          VERSION: ${{ steps.ver.outputs.version }}
-        run: ./scripts/build.sh
-
       - name: Download ffmpeg
         shell: pwsh
         run: |
@@ -85,7 +75,8 @@ jobs:
           }
           Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-extract
           $bin = Get-ChildItem ffmpeg-extract -Recurse -Directory -Filter bin | Select-Object -First 1
-          $dest = 'dist/drive/DriveFlix/bin'
+          $dest = 'ffmpeg-bin'
+          New-Item -ItemType Directory -Force $dest | Out-Null
           Copy-Item (Join-Path $bin.FullName 'ffmpeg.exe') $dest
           Copy-Item (Join-Path $bin.FullName 'ffprobe.exe') $dest
           $license = Get-ChildItem ffmpeg-extract -Recurse -File -Filter LICENSE.txt | Select-Object -First 1
@@ -94,6 +85,21 @@ jobs:
           Write-Host $ver
           "FFMPEG_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "FFMPEG_HASH=$hash" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          # Let the Go tests (library gate test) use the bundled ffmpeg.
+          "DRIVEFLIX_TEST_FFMPEG_DIR=$((Resolve-Path $dest).Path)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Go vet and tests (on Windows)
+        run: |
+          go vet ./...
+          go test -v -run 'Gate|FFprobe' ./internal/library/
+          go test ./...
+
+      - name: Build drive folder
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          ./scripts/build.sh
+          cp ffmpeg-bin/* dist/drive/DriveFlix/bin/
 
       - name: Zip drive folder
         run: |
@@ -129,6 +135,14 @@ jobs:
               if ($health.status -ne 'ok') { throw "health status $($health.status)" }
               if (-not $health.ffmpeg -or -not $health.ffprobe) { throw "ffmpeg/ffprobe not found in bin" }
               if ($health.schema_version -lt 1) { throw "migrations did not run" }
+              # The startup scan should finish quickly on the empty sample drive.
+              $lib = $null
+              for ($i = 0; $i -lt 40; $i++) {
+                $lib = Invoke-RestMethod "http://127.0.0.1:$env:PORT/api/v1/library/summary"
+                if ($lib.last_scan -and $lib.last_scan.status -ne 'running') { break }
+                Start-Sleep -Milliseconds 250
+              }
+              if (-not $lib.last_scan -or $lib.last_scan.status -ne 'done') { throw "startup library scan did not finish: $($lib | ConvertTo-Json -Compress -Depth 5)" }
               $page = Invoke-WebRequest "http://127.0.0.1:$env:PORT/" -UseBasicParsing
               if ($page.Content -notmatch 'DriveFlix') { throw "UI not served" }
               if ($sw.ElapsedMilliseconds -gt 10000) { throw "startup took over 10 seconds" }
@@ -150,7 +164,7 @@ jobs:
           if ((Get-Content $cfg -Raw) -match '[A-Za-z]:\\') { throw "config contains an absolute drive path" }
           Write-Host "Drive letter smoke test passed."
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: DriveFlix-drive
           path: DriveFlix-drive.zip

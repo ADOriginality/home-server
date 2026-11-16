@@ -13,6 +13,7 @@ import (
 
 	"github.com/adoriginality/home-server/internal/config"
 	"github.com/adoriginality/home-server/internal/db"
+	"github.com/adoriginality/home-server/internal/library"
 )
 
 // Deps are shared by every handler.
@@ -21,6 +22,10 @@ type Deps struct {
 	Started time.Time
 	DB      *db.DB
 	Paths   config.Paths
+	Library *library.Scanner
+	// AppCtx lives as long as the server; background jobs started from a
+	// request use it so they outlive the request but stop on shutdown.
+	AppCtx context.Context
 }
 
 // Router returns the /api/v1 sub router.
@@ -33,6 +38,16 @@ func Router(d Deps) http.Handler {
 		WriteError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 	})
 	r.Get("/health", d.health)
+	if d.Library != nil {
+		r.Get("/library/summary", d.librarySummary)
+		r.Get("/titles", d.listTitles)
+		r.Get("/titles/{id}", d.getTitle)
+		r.Route("/admin", func(r chi.Router) {
+			r.Use(localOnly, requireXHR)
+			r.Post("/scan", d.startScan)
+			r.Get("/jobs", d.listJobs)
+		})
+	}
 	return r
 }
 

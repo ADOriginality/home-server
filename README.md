@@ -10,10 +10,12 @@ collection is browsable and playable in a browser.
 
 ## Status
 
-Phase 0 (skeleton) is in place: Go server with an embedded React page,
-paths resolved relative to the EXE, YAML config, SQLite with migrations,
-logs on the drive, and a GitHub Actions workflow that builds and smoke tests
-the Windows drive package.
+- Phase 0 (skeleton): Go server with an embedded React page, paths resolved
+  relative to the EXE, YAML config, SQLite with migrations, logs on the
+  drive, and a workflow that builds and smoke tests the Windows drive package.
+- Phase 1 (library): scanner for `Media/Movies` and `Media/Shows` with a
+  lenient Jellyfin-style filename parser, ffprobe details, rename detection,
+  scheduled rescans, and a library summary on the status page.
 
 ## Development (no Windows needed)
 

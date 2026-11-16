@@ -52,3 +52,56 @@ What only you can check:
 
 Write down for the next session: drive size, NTFS or exFAT, and how long the
 console took to print `DriveFlix is ready` on each PC.
+
+## Phase 1: Library scanner
+
+Checked automatically in the cloud: 54 file naming variants, plus a
+gate test where 20 sample videos (house format MP4s and DVD style MKVs) are
+scanned and sorted in well under 10 seconds, on Linux and on the Windows
+build machine.
+
+How the scanner works, in short:
+- It runs a few seconds after DriveFlix starts, every 30 minutes after that
+  (change `rescan_minutes` in `config\driveflix.yaml`), and whenever you
+  press **Scan now** on the status page.
+- Only new or changed files are read in detail, so rescans are fast.
+- Moving or renaming a file is recognized as the same file, not a new one.
+- Files it cannot sort, or cannot read, are listed at the bottom of the
+  status page with the reason.
+
+Naming your Baby Signing Time rips (suggested layout, as a show where each
+volume is an episode):
+
+```
+Media\Shows\Baby Signing Time (2005)\Season 01\Baby Signing Time (2005) - S01E01.mkv
+Media\Shows\Baby Signing Time (2005)\Season 01\Baby Signing Time (2005) - S01E02.mkv
+```
+
+You can add the volume's name after the episode number, for example
+`Baby Signing Time (2005) - S01E01 - My First Signs.mkv`. Use the year on the
+DVD case if it is different from 2005. MakeMKV names files like
+`title_t00.mkv`; those show up under "Files DriveFlix could not sort" until
+they are renamed.
+
+Note: raw MakeMKV rips are MPEG-2 video, which browsers cannot play. They
+will be listed and sorted now, but playing them needs either converting them
+with HandBrake (see `docs\LAUNCH.md`, Media pipeline) or the in-app
+converter planned for a later phase. Ripping now and converting later is fine.
+
+Checks:
+
+- [ ] Replace `DriveFlix.exe` on the drive with the one from the newest
+      release. Start it. The status page shows **Database: ok (schema 2)**.
+- [ ] Within a few seconds the **Library** box shows your Baby Signing Time
+      rips (and anything else in `Media\`). Note how long the "Last scan"
+      line says it took.
+- [ ] Any files listed under "could not sort" make sense, and renaming one
+      then pressing **Scan now** moves it into the list above.
+- [ ] Rename or move a correctly named file into a different show or season
+      folder, press **Scan now**: it moves, and the totals stay right.
+- [ ] Delete (or move out of `Media\`) a test file, press **Scan now**: it
+      disappears from the list.
+
+exFAT reminder: exFAT has no journal, so always close DriveFlix (close its
+window) before unplugging the drive. A proper "Safe to unplug" button comes
+in a later phase.
