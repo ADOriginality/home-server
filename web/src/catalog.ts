@@ -1,0 +1,146 @@
+import { get, post, request } from "./api";
+
+export interface Title {
+  id: number;
+  kind: "movie" | "show";
+  name: string;
+  year?: number;
+  overview?: string;
+  rating?: number;
+  genres: string[];
+  poster_url?: string;
+  backdrop_url?: string;
+  episodes: number;
+  seasons: number;
+  added_at: string;
+}
+
+export interface Progress {
+  position_s: number;
+  duration_s?: number;
+  completed: boolean;
+}
+
+export interface MediaFile {
+  id: number;
+  rel_path: string;
+  size: number;
+  part?: number;
+  extra?: boolean;
+  duration_s?: number;
+  video_codec?: string;
+  width?: number;
+  height?: number;
+  progress?: Progress;
+}
+
+export interface Episode {
+  id: number;
+  number: number;
+  number_end: number;
+  name?: string;
+  overview?: string;
+  air_date?: string;
+  still_url?: string;
+  files: MediaFile[];
+}
+
+export interface Season {
+  number: number;
+  episodes: Episode[];
+}
+
+export interface TitleDetail extends Omit<Title, "seasons"> {
+  tagline?: string;
+  runtime_min?: number;
+  cast: { name: string; character?: string }[] | null;
+  files: MediaFile[];
+  seasons: Season[];
+  watched: boolean;
+  play: { file_id: number; label: string; position_s: number; resume: boolean } | null;
+}
+
+export interface ContinueItem extends Title {
+  file_id: number;
+  label: string;
+  position_s: number;
+  duration_s: number;
+}
+
+export interface HomeRow {
+  id: string;
+  title: string;
+  titles?: Title[];
+  items?: ContinueItem[];
+}
+
+export interface Home {
+  hero: Title | null;
+  rows: HomeRow[];
+}
+
+export interface Subtitle {
+  id: string;
+  label: string;
+  language?: string;
+  forced?: boolean;
+  url: string;
+}
+
+export interface Playback {
+  file: { id: number; title_id: number; kind: string; title_name: string; duration_s: number; backdrop_url?: string; size: number };
+  label: string;
+  mode: "direct" | "remux" | "transcode";
+  reason: string;
+  url?: string;
+  mime_type?: string;
+  resume_s: number;
+  subtitles: Subtitle[];
+  next: { file_id: number; label: string } | null;
+  can_download: boolean;
+  picture_subtitles?: number;
+  download_url?: string;
+  mobile_download_url?: string;
+  mobile_ready?: boolean;
+}
+
+export interface BrowseParams {
+  kind?: string;
+  genre?: string;
+  q?: string;
+  sort?: string;
+  watched?: string;
+  page?: number;
+}
+
+export const fetchHome = () => get<Home>("/api/v1/home");
+export const fetchGenres = () => get<{ genres: string[] }>("/api/v1/genres").then((r) => r.genres);
+export const fetchTitle = (id: number) => get<TitleDetail>(`/api/v1/titles/${id}`);
+
+export function browse(p: BrowseParams) {
+  const q = new URLSearchParams();
+  Object.entries(p).forEach(([k, v]) => {
+    if (v !== undefined && v !== "") q.set(k, String(v));
+  });
+  return get<{ titles: Title[]; total: number; page: number; page_size: number }>(`/api/v1/titles?${q}`);
+}
+
+export const fetchPlayback = (fileId: number, caps: string) =>
+  get<Playback>(`/api/v1/media/${fileId}/playback?caps=${encodeURIComponent(caps)}`);
+
+export const setWatched = (titleId: number, watched: boolean, fileId?: number) =>
+  post<void>(`/api/v1/titles/${titleId}/watched`, { watched, file_id: fileId });
+
+export function saveProgress(fileId: number, position_s: number, duration_s: number, keepalive = false) {
+  if (keepalive) {
+    // Survives the page closing (fetch keepalive can still send headers).
+    return fetch(`/api/v1/progress/${fileId}`, {
+      method: "PUT",
+      keepalive: true,
+      credentials: "same-origin",
+      headers: { "X-Requested-With": "DriveFlix", "Content-Type": "application/json" },
+      body: JSON.stringify({ position_s, duration_s }),
+    }).then(() => undefined);
+  }
+  return request<{ completed: boolean }>("PUT", `/api/v1/progress/${fileId}`, { position_s, duration_s });
+}

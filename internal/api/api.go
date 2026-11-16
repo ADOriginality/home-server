@@ -65,11 +65,22 @@ func Router(d Deps) http.Handler {
 		r.Get("/auth/me", d.me)
 		r.Post("/auth/password", d.changePassword)
 		if d.Library != nil {
-			r.Get("/titles", d.listTitles)
-			r.Get("/titles/{id}", d.getTitle)
+			r.Get("/home", d.home)
+			r.Get("/titles", d.browse)
+			r.Get("/genres", d.genres)
+			r.Get("/titles/{id}", d.userTitle)
+			r.Post("/titles/{id}/watched", d.setWatched)
 			r.Get("/images/{kind}/{id}", d.serveImage)
+			r.Get("/media/{id}/playback", d.playback)
+			r.Get("/subs/{id}/{track}", d.subtitles)
+			r.Put("/progress/{id}", d.saveProgress)
 		}
 	})
+	if d.Library != nil && d.Signer != nil {
+		// Signed URL instead of the session: works in <video> on every
+		// browser and expires, so a copied link stops working.
+		r.Get("/stream/{id}", d.streamFile)
+	}
 
 	r.Route("/admin", func(r chi.Router) {
 		r.Use(requireAdmin)
