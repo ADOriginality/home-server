@@ -13,11 +13,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
 
 	"github.com/adoriginality/home-server/internal/api"
+	"github.com/adoriginality/home-server/internal/auth"
 	"github.com/adoriginality/home-server/internal/config"
 	"github.com/adoriginality/home-server/internal/db"
 	"github.com/adoriginality/home-server/internal/library"
@@ -154,11 +156,30 @@ func run(args []string, console io.Writer) error {
 	defer scanner.Wait()
 	defer stopBackground()
 
+	auditFile, err := os.OpenFile(filepath.Join(paths.Logs, "auth.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return fmt.Errorf("open auth log: %w", err)
+	}
+	defer auditFile.Close()
+	authSvc := auth.NewService(database, log, auditFile)
+	mediaKey, err := auth.LoadOrCreateKey(filepath.Join(paths.ConfigDir, "media.key"))
+	if err != nil {
+		return err
+	}
+	if _, err := database.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at < ?`,
+		time.Now().UTC().Format(time.RFC3339)); err != nil {
+		log.Warn("could not prune old sessions", "err", err)
+	}
+	if need, _ := authSvc.SetupNeeded(ctx); need {
+		log.Info("first run: open DriveFlix in a browser on this computer to create the admin account")
+	}
+
 	handler := server.New(server.Options{
 		Log: log,
 		API: api.Deps{
 			Version: version, Started: started, DB: database, Paths: paths,
 			Library: scanner, Metadata: meta, AppCtx: appCtx,
+			Auth: authSvc, Signer: auth.NewSigner(mediaKey),
 		},
 		UI: web.Dist(),
 	})

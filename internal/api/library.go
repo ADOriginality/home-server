@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"errors"
-	"net"
 	"net/http"
 	"strconv"
 
@@ -80,21 +79,6 @@ func (d Deps) listJobs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"jobs": jobs})
-}
-
-// localOnly allows admin routes only from this computer until accounts
-// arrive in Phase 3. The public Funnel listener (Phase 5) will never serve
-// them at all.
-func localOnly(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host, _, err := net.SplitHostPort(r.RemoteAddr)
-		ip := net.ParseIP(host)
-		if err != nil || ip == nil || !ip.IsLoopback() {
-			WriteError(w, http.StatusForbidden, "forbidden", "admin pages are only available on the DriveFlix computer")
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
 }
 
 // requireXHR is the CSRF check from the spec: state changing calls must

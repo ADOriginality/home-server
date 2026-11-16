@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/adoriginality/home-server/internal/auth"
 	"github.com/adoriginality/home-server/internal/config"
 	"github.com/adoriginality/home-server/internal/db"
 	"github.com/adoriginality/home-server/internal/library"
@@ -25,12 +26,19 @@ type Deps struct {
 	Paths    config.Paths
 	Library  *library.Scanner
 	Metadata *metadata.Worker
+	Auth     *auth.Service
+	Signer   *auth.Signer
 	// AppCtx lives as long as the server; background jobs started from a
 	// request use it so they outlive the request but stop on shutdown.
 	AppCtx context.Context
 }
 
 // Router returns the /api/v1 sub router.
+//
+// Public: health, sign in status, login, logout, first run setup (this
+// computer only). Everything else needs a session; /admin needs the admin
+// role. Every state changing call needs X-Requested-With (CSRF guard,
+// together with SameSite=Strict cookies).
 func Router(d Deps) http.Handler {
 	r := chi.NewRouter()
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
@@ -39,21 +47,48 @@ func Router(d Deps) http.Handler {
 	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 	})
+	r.Use(requireXHR)
+	if d.Auth != nil {
+		r.Use(d.authenticate)
+	}
 	r.Get("/health", d.health)
-	if d.Library != nil {
-		r.Get("/library/summary", d.librarySummary)
-		r.Get("/titles", d.listTitles)
-		r.Get("/titles/{id}", d.getTitle)
-		r.Get("/images/{kind}/{id}", d.serveImage)
-		r.Route("/admin", func(r chi.Router) {
-			r.Use(localOnly, requireXHR)
+	if d.Auth == nil {
+		return r
+	}
+	r.Get("/auth/status", d.authStatus)
+	r.Post("/auth/setup", d.setup)
+	r.Post("/auth/login", d.login)
+	r.Post("/auth/logout", d.logout)
+
+	r.Group(func(r chi.Router) {
+		r.Use(requireUser)
+		r.Get("/auth/me", d.me)
+		r.Post("/auth/password", d.changePassword)
+		if d.Library != nil {
+			r.Get("/titles", d.listTitles)
+			r.Get("/titles/{id}", d.getTitle)
+			r.Get("/images/{kind}/{id}", d.serveImage)
+		}
+	})
+
+	r.Route("/admin", func(r chi.Router) {
+		r.Use(requireAdmin)
+		r.Get("/users", d.listUsers)
+		r.Post("/users", d.createUser)
+		r.Patch("/users/{id}", d.updateUser)
+		r.Post("/users/{id}/revoke-sessions", d.revokeUserSessions)
+		r.Post("/sessions/revoke-all", d.revokeAll)
+		r.Get("/auth-log", d.authLog)
+		r.Post("/login-pause/resume", d.resumeLogins)
+		if d.Library != nil {
+			r.Get("/library", d.librarySummary)
 			r.Post("/scan", d.startScan)
 			r.Get("/jobs", d.listJobs)
 			r.Get("/metadata/search", d.metadataSearch)
 			r.Post("/metadata/refresh", d.refreshMetadata)
 			r.Post("/titles/{id}/match", d.fixMatch)
-		})
-	}
+		}
+	})
 	return r
 }
 
