@@ -260,7 +260,7 @@ func (s *Scanner) GetTitle(ctx context.Context, id int64) (TitleDetail, error) {
 	d.Files, d.Seasons = []MediaFile{}, []SeasonDetail{}
 
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+fileCols+`, m.episode_id FROM media_files m
-		WHERE m.title_id = ? ORDER BY m.is_extra, m.part, m.rel_path`, id)
+		WHERE m.title_id = ? ORDER BY m.is_extra, m.part, `+playPref+`, m.rel_path`, id)
 	if err != nil {
 		return d, err
 	}

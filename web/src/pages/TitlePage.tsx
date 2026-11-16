@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { errorMessage } from "../api";
 import { PlayIcon, ProgressBar } from "../Cards";
+import DownloadButton from "../DownloadButton";
 import { fetchTitle, setWatched, type Episode, type TitleDetail } from "../catalog";
 import { formatTime, fraction } from "../player";
 import { Link, navigate } from "../router";
@@ -73,6 +74,7 @@ export default function TitlePage({ id }: { id: number }) {
               >
                 {t.watched ? "Watched" : "Mark watched"}
               </button>
+              {t.kind === "movie" && t.play && <DownloadButton fileId={t.play.file_id} titleId={t.id} label={t.name} />}
             </div>
             {t.cast && t.cast.length > 0 && (
               <p className="mt-4 text-sm text-zinc-400">
@@ -167,6 +169,9 @@ function EpisodeRow({ ep }: { ep: Episode }) {
           {ep.overview && <p className="mt-1 line-clamp-2 text-sm text-zinc-400 sm:line-clamp-3">{ep.overview}</p>}
         </div>
       </Link>
+      <div className="flex justify-end px-2">
+        <DownloadButton fileId={file.id} label={ep.name ? `Episode ${label}: ${ep.name}` : `Episode ${label}`} compact />
+      </div>
     </li>
   );
 }

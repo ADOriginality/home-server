@@ -183,8 +183,8 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
       <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-black p-8 text-center text-zinc-200">
         <h1 className="text-xl font-semibold">{pb.label}</h1>
         <p className="max-w-md text-zinc-400">
-          This file is in a format browsers cannot play yet ({pb.reason}). It will play once converting on the fly is turned on, or after
-          converting it to MP4 with HandBrake.
+          Browsers cannot play this file as it is ({pb.reason}). Convert it to MP4 with HandBrake (H.264 video, AAC audio), put the MP4
+          in the same folder, and it will play here.
         </p>
         <button type="button" onClick={back} className="min-h-11 rounded-md bg-zinc-800 px-5">
           Go back

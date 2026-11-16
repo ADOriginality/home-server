@@ -16,6 +16,24 @@ collection is browsable and playable in a browser.
 - Phase 1 (library): scanner for `Media/Movies` and `Media/Shows` with a
   lenient Jellyfin-style filename parser, ffprobe details, rename detection,
   scheduled rescans, and a library summary on the status page.
+- Phase 2 (metadata): TMDB posters, descriptions, cast, episode names,
+  cached on the drive, Fix match, 150 day refresh.
+- Phase 3 (accounts): admin plus family account, Argon2id, sessions,
+  lockout, rate limits, audit log.
+- Phase 4 (library UI and player): home rows, browse, search, title pages,
+  player with resume, next episode, subtitles, keyboard shortcuts.
+- Phase 5 (remote): embedded Tailscale with Funnel, public HTTPS address,
+  admin only on the PC or tailnet.
+- Phase 6 (downloads): MP4 downloads (iPhone Files, Android, PC), Android
+  "Save in app" offline library, installable home screen app.
+- Phase 7 (polish): nightly database backups with automatic recovery,
+  Safe to unplug, admin dashboard (drive space, watching now, log), browser
+  opens on start, tray icon (fyne.io/systray) with Open, remote address,
+  Safe to unplug and Quit.
+
+Scope change: media is converted to MP4 (H.264/AAC) with HandBrake before
+it goes on the drive, so on-the-fly transcoding (R14) and the built in rip
+converter (R17) are not part of v1. See docs/VERIFY_AT_HOME.md, Phase 6.
 
 ## Development (no Windows needed)
 

@@ -2,6 +2,7 @@ package server
 
 import (
 	"io/fs"
+	"mime"
 	"net/http"
 	"path"
 	"strings"
@@ -12,6 +13,10 @@ const notBuiltPage = `<!doctype html>
 <body><h1>DriveFlix is running</h1>
 <p>The web interface was not included in this build. Run <code>npm run build</code> in <code>web/</code> and rebuild.</p>
 </body></html>`
+
+func init() {
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
+}
 
 // uiHandler serves the embedded single page app. Real files are served as
 // is; any other path that is not under /assets falls back to index.html so
@@ -27,6 +32,10 @@ func uiHandler(ui fs.FS) http.Handler {
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 		if name != "" && name != "index.html" && ui != nil {
 			if fi, err := fs.Stat(ui, name); err == nil && !fi.IsDir() {
+				if name == "sw.js" {
+					// Always check for a new service worker.
+					w.Header().Set("Cache-Control", "no-cache")
+				}
 				if strings.HasPrefix(name, "assets/") {
 					// Vite fingerprints asset names, so they never change.
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")

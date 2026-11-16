@@ -170,3 +170,66 @@ func TestContentDisposition(t *testing.T) {
 		t.Fatalf("got %s", got)
 	}
 }
+
+func TestDownloadsRespectPermissionAndResume(t *testing.T) {
+	h, _ := setupPlay(t)
+	rec := do(h, "GET", "/media/1/download-link", local, nil)
+	var link struct {
+		URL, Filename string
+		Size          int64
+		Playable      bool
+	}
+	json.Unmarshal(rec.Body.Bytes(), &link)
+	if rec.Code != 200 || link.Filename != "Up Show S1 E1.mp4" || !link.Playable || link.Size != 20 {
+		t.Fatalf("link: %d %s", rec.Code, rec.Body)
+	}
+	url := strings.TrimPrefix(link.URL, "/api/v1")
+	res := send(h, "GET", url, local, "", nil)
+	if res.Code != 200 || !strings.HasPrefix(res.Header().Get("Content-Disposition"), "attachment;") || res.Body.Len() != 20 {
+		t.Fatalf("download: %d %v", res.Code, res.Header())
+	}
+	// Resume a dropped download.
+	req := httptest.NewRequest("GET", url, nil)
+	req.Header.Set("Cookie", "none=1")
+	req.Header.Set("Range", "bytes=15-")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusPartialContent || rr.Body.String() != "FGHIJ" {
+		t.Fatalf("resume: %d %q", rr.Code, rr.Body)
+	}
+	// A stream token does not work as a download token.
+	p := getPlayback(t, h, "1")
+	if res := send(h, "GET", strings.Replace(strings.TrimPrefix(p.URL, "/api/v1"), "/stream/", "/download/", 1), local, "", nil); res.Code != http.StatusForbidden {
+		t.Fatalf("stream token accepted for download: %d", res.Code)
+	}
+
+	// Viewer with downloads turned off.
+	req = httptest.NewRequest("POST", "/admin/users", strings.NewReader(`{"username":"family","password":"popcorn-movie-night-7","can_download":false}`))
+	req.RemoteAddr = local
+	req.Header.Set("X-Requested-With", "x")
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	viewer := signIn(t, h, "family", "popcorn-movie-night-7")
+	if res := send(h, "GET", "/media/1/download-link", local, "", viewer); res.Code != http.StatusForbidden {
+		t.Fatalf("viewer without downloads got a link: %d", res.Code)
+	}
+}
+
+func TestAdminStatusAndShutdown(t *testing.T) {
+	h, _ := setupPlay(t)
+	req := httptest.NewRequest("PUT", "/progress/1", strings.NewReader(`{"position_s":5,"duration_s":100}`))
+	req.RemoteAddr = local
+	req.Header.Set("X-Requested-With", "x")
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	rec := do(h, "GET", "/admin/status", local, nil)
+	body := rec.Body.String()
+	if rec.Code != 200 || !strings.Contains(body, `"total_bytes"`) || !strings.Contains(body, `"label":"Up Show S1 E1"`) {
+		t.Fatalf("status: %d %s", rec.Code, body)
+	}
+	if rec := do(h, "GET", "/admin/logs", local, nil); rec.Code != 200 {
+		t.Fatalf("logs: %d", rec.Code)
+	}
+	// Shutdown is wired by main; without it the endpoint says so.
+	if rec := do(h, "POST", "/admin/shutdown", local, map[string]string{"X-Requested-With": "x"}); rec.Code != http.StatusNotImplemented {
+		t.Fatalf("shutdown: %d", rec.Code)
+	}
+}

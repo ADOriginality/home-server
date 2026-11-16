@@ -237,3 +237,79 @@ Checks:
       to Tailscale, at the "Admin (tailnet)" address).
 - [ ] Unplug the drive, plug it into another PC, start DriveFlix: the same
       public address comes back without a new key.
+
+## Phase 6: Downloads and the home screen app
+
+Scope change (Anthony, Nov 16): rips are converted to MP4 with HandBrake
+before they go in `Media\`, so converting on the fly (R14) and the built in
+rip converter (R17) are dropped. If an MKV and its MP4 sit side by side,
+DriveFlix always plays the MP4; you can also move the MKVs to `Rips\`.
+
+HandBrake settings that play everywhere: Format **MP4**, tick **Web
+Optimized**, Video encoder **H.264 (x264)** (not H.265), Audio **AAC**
+stereo as the first track. Presets "Fast 480p30" or "HQ 480p30 Surround"
+are good starting points for DVDs.
+
+Checked automatically in the cloud: download links are signed and expire
+after 6 hours, a stream link does not work as a download link, the family
+account's download switch is enforced, interrupted downloads resume (HTTP
+range), file names come out as "Show S1 E2 Name.mp4", the manifest and
+service worker are served correctly.
+
+Checks:
+- [ ] iPhone (over the remote address): open a movie, tap **Download**,
+      allow the download. Open the Files app, Downloads: the MP4 is there.
+      Turn on airplane mode and play it. (Phase 6 gate)
+- [ ] Android: in Chrome, menu, **Add to Home screen** (or Install app).
+      Open DriveFlix from the home screen, tap **Save in app** on an
+      episode, wait for 100%, turn on airplane mode, open DriveFlix:
+      Downloads shows it and **Play** works.
+- [ ] Android or PC: **Download** saves an MP4 to the Downloads folder.
+- [ ] Turn off downloads for the family account (Admin, Accounts): the
+      Download buttons disappear for them.
+
+## Phase 7: Polish and packaging
+
+Checked automatically in the cloud: a database copy is made at startup
+when the last one is a day old and every day after (7 kept in
+`data\backups`); a damaged database (simulated by overwriting its header)
+is detected at startup, moved aside as `driveflix.db.damaged-...` and
+replaced with the newest good backup; **Safe to unplug** stops everything,
+closes the database cleanly and exits; the admin dashboard shows drive
+space, last backup and who is watching; the log is viewable from Admin.
+
+Tray icon (added with Anthony's OK): DriveFlix now runs without a console
+window and shows a red play icon next to the clock with Open DriveFlix,
+the remote address, Safe to unplug and Quit.
+
+Checks:
+- [ ] Double click `DriveFlix.exe`: no black window appears, your browser
+      opens DriveFlix by itself, and the red play icon shows next to the
+      clock (under the ^ arrow if hidden).
+- [ ] Right click the icon: **Open DriveFlix** opens the browser; with
+      remote access on, the remote address is listed and opens it.
+- [ ] **Quit** from the icon stops DriveFlix (the page stops loading).
+- [ ] Admin, **Server status**: drive space looks right for your 952 GB
+      drive, and "Last backup" shows a time a minute after starting.
+- [ ] Choose **Safe to unplug** (tray icon or Admin page): a message says
+      it is safe and the icon disappears. Unplug, replug, start again: everything is there.
+- [ ] The yank test: while a video plays, pull the drive out. Plug it back
+      in and start DriveFlix. It starts normally (if the database was
+      damaged, Admin shows a yellow note that it was restored from a
+      backup). Progress is kept to within about 10 seconds.
+- [ ] Fresh setup test (optional): unzip a new release onto a spare USB
+      stick, start it, create the admin, turn on remote access, play a
+      movie. Under 15 minutes following `README.txt` on the drive.
+
+## v1 acceptance (from docs/LAUNCH.md)
+
+- [ ] Second PC that has never seen the drive: ready in under 10 seconds
+- [ ] Drive letter changed: library and posters intact
+- [ ] Firewall prompt (only with LAN access on) and SmartScreen "Run anyway"
+- [ ] Plays and seeks on iPhone, Android, Windows Chrome/Edge, Mac Safari
+- [ ] Remote playback over cellular in a plain browser, no app
+- [ ] Two remote streams at once without buffering
+- [ ] Download to iPhone Files and Android; plays in airplane mode
+- [ ] 6 wrong passwords lock the account; the lock expires; the log shows it
+- [ ] Yank the drive mid stream, replug, restart: database OK, progress kept
+- [ ] TMDB attribution on the About page

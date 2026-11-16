@@ -10,7 +10,7 @@ export default function Shell({ user, onSignOut, children }: { user: User; onSig
     return (
       <Link
         to={to}
-        className={`flex min-h-11 items-center px-2 text-sm ${active ? "font-semibold text-white" : "text-zinc-400 hover:text-zinc-200"}`}
+        className={`flex min-h-11 shrink-0 items-center px-1.5 text-sm sm:px-2 ${active ? "font-semibold text-white" : "text-zinc-400 hover:text-zinc-200"}`}
         aria-current={active ? "page" : undefined}
       >
         {label}
@@ -20,17 +20,17 @@ export default function Shell({ user, onSignOut, children }: { user: User; onSig
   return (
     <div className="min-h-dvh text-zinc-100">
       <header className="sticky top-0 z-30 bg-gradient-to-b from-black/90 to-black/40 backdrop-blur-sm">
-        <nav className="flex items-center gap-1 px-4 sm:gap-3 sm:px-8">
-          <Link to="/" className="mr-2 flex min-h-11 items-center text-2xl font-black tracking-tight text-red-600">
+        <nav className="flex items-center gap-1 px-3 sm:gap-3 sm:px-8">
+          <Link to="/" className="mr-1 flex min-h-11 shrink-0 items-center text-xl font-black tracking-tight text-red-600 sm:mr-2 sm:text-2xl">
             DriveFlix
           </Link>
-          <div className="flex flex-1 items-center gap-1 overflow-x-auto sm:gap-2">
+          <div className="no-scrollbar flex min-w-0 flex-1 items-center overflow-x-auto sm:gap-2">
             {tab("/", "Home")}
             {tab("/movies", "Movies")}
             {tab("/shows", "Shows")}
             {tab("/search", "Search")}
           </div>
-          <div className="relative">
+          <div className="relative shrink-0">
             <button
               type="button"
               onClick={() => setMenu(!menu)}

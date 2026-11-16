@@ -24,7 +24,7 @@ mkdir -p "$OUT"/{bin,Media/Movies,Media/Shows,Rips,Tools}
 
 echo "==> Compiling DriveFlix.exe (version $VERSION)"
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
-  go build -trimpath -ldflags "-s -w -X main.version=$VERSION" \
+  go build -trimpath -ldflags "-s -w -H windowsgui -X main.version=$VERSION" \
   -o "$OUT/DriveFlix.exe" ./cmd/driveflix
 
 cp "packaging/Start DriveFlix.bat" "$OUT/"

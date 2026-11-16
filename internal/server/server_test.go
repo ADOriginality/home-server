@@ -167,3 +167,19 @@ func TestUIRejectsPost(t *testing.T) {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
 }
+
+func TestManifestAndServiceWorkerHeaders(t *testing.T) {
+	srv, _ := newTestServer(t, fstest.MapFS{
+		"index.html":           {Data: []byte("app")},
+		"manifest.webmanifest": {Data: []byte("{}")},
+		"sw.js":                {Data: []byte("//")},
+	})
+	resp, _ := get(t, srv.URL+"/manifest.webmanifest")
+	if ct := resp.Header.Get("Content-Type"); ct != "application/manifest+json" {
+		t.Fatalf("manifest type %q", ct)
+	}
+	resp, _ = get(t, srv.URL+"/sw.js")
+	if resp.Header.Get("Cache-Control") != "no-cache" {
+		t.Fatalf("sw.js cache %q", resp.Header.Get("Cache-Control"))
+	}
+}

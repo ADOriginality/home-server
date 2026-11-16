@@ -5,14 +5,24 @@ Your personal movie and show server, running entirely from this drive.
 
 Starting it
 -----------
-1. Double click "Start DriveFlix.bat" (or DriveFlix.exe).
+1. Double click DriveFlix.exe (or "Start DriveFlix.bat").
 2. The first time on a new PC, Windows may show two prompts:
    - SmartScreen ("Windows protected your PC"): click "More info", then "Run anyway".
      DriveFlix is not code signed yet, so Windows does not recognize it.
    - Windows Firewall: click "Allow". This only matters if you turn on LAN access.
-3. Your browser opens http://127.0.0.1:8484/
+3. Your browser opens http://127.0.0.1:8484/ . The first time, it asks you
+   to create the admin account.
 
-To stop DriveFlix, close its window.
+Stopping and unplugging
+-----------------------
+DriveFlix runs in the background with a red play icon next to the clock
+(click the ^ arrow if you do not see it). Right click it for Open DriveFlix,
+the remote address, Safe to unplug and Quit.
+
+Before unplugging the drive, choose "Safe to unplug" from that icon (or
+from Admin in DriveFlix). This saves everything.
+If the drive is ever pulled out while DriveFlix runs, it restores its
+database from the nightly backup in data\backups the next time it starts.
 
 Folders
 -------
@@ -20,7 +30,7 @@ DriveFlix.exe   the server (the web interface is built in)
 bin\            ffmpeg and ffprobe, used for playback and scanning
 config\         settings (created on first start: driveflix.yaml)
 data\           database, posters, logs (created on first start)
-Media\Movies\   movies:  Title (Year)\Title (Year).mp4
+Media\Movies\   movies:  Title (Year)\Title (Year).mp4  (MP4, H.264 + AAC)
 Media\Shows\    shows:   Show (Year)\Season 01\Show (Year) - S01E01.mp4
 Rips\           raw rips waiting to be converted
 Tools\          HandBrake portable and other helpers
