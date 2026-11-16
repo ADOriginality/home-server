@@ -32,7 +32,7 @@ export function Button({
 
 export function Card({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
   return (
-    <section className="w-full max-w-2xl rounded-xl bg-zinc-900 p-5 text-sm ring-1 ring-zinc-800">
+    <section className="w-full max-w-3xl rounded-lg bg-[#1f1f1f] p-5 text-sm shadow-lg shadow-black/30 sm:p-6">
       <div className="mb-4 flex items-center justify-between gap-4">
         <h2 className="font-semibold text-zinc-200">{title}</h2>
         {actions}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"strconv"
+	"strings"
 )
 
 // Summary is what the status page shows about the library.
@@ -116,6 +117,7 @@ type TitleListItem struct {
 	Genres         []string `json:"genres"`
 	PosterURL      string   `json:"poster_url,omitempty"`
 	BackdropURL    string   `json:"backdrop_url,omitempty"`
+	ThumbURL       string   `json:"thumb_url,omitempty"`
 	MetadataStatus string   `json:"metadata_status"`
 	MetadataError  string   `json:"metadata_error,omitempty"`
 }
@@ -124,15 +126,17 @@ type TitleListItem struct {
 const titleCols = `t.id, t.kind, t.name, COALESCE(t.year, 0), COALESCE(t.tmdb_id, 0), t.added_at,
 	COALESCE(t.overview, ''), COALESCE(t.rating, 0), t.genres, COALESCE(t.poster_path, ''),
 	COALESCE(t.backdrop_path, ''), t.metadata_status, COALESCE(t.metadata_error, ''),
-	COALESCE(t.metadata_fetched_at, '')`
+	COALESCE(t.metadata_fetched_at, ''),
+	COALESCE((SELECT m.id || ':' || m.mtime FROM media_files m WHERE m.title_id = t.id
+		AND m.thumb_path IS NOT NULL AND m.thumb_path != '' ORDER BY m.is_extra, m.rel_path LIMIT 1), '')`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
 func scanTitle(r rowScanner, extra ...any) (TitleListItem, error) {
 	var t TitleListItem
-	var genres, poster, backdrop, fetched string
+	var genres, poster, backdrop, fetched, thumb string
 	dest := append([]any{&t.ID, &t.Kind, &t.Name, &t.Year, &t.TMDBID, &t.AddedAt, &t.Overview, &t.Rating,
-		&genres, &poster, &backdrop, &t.MetadataStatus, &t.MetadataError, &fetched}, extra...)
+		&genres, &poster, &backdrop, &t.MetadataStatus, &t.MetadataError, &fetched, &thumb}, extra...)
 	if err := r.Scan(dest...); err != nil {
 		return t, err
 	}
@@ -144,6 +148,9 @@ func scanTitle(r rowScanner, extra ...any) (TitleListItem, error) {
 	}
 	if backdrop != "" {
 		t.BackdropURL = fmt.Sprintf("/api/v1/images/backdrop/%d?v=%s", t.ID, v)
+	}
+	if id, ver, ok := strings.Cut(thumb, ":"); ok {
+		t.ThumbURL = fmt.Sprintf("/api/v1/images/thumb/%s?v=%s", id, ver)
 	}
 	return t, nil
 }
@@ -197,6 +204,7 @@ type MediaFile struct {
 	Subtitles  json.RawMessage `json:"subtitles"`
 	ProbeError string          `json:"probe_error,omitempty"`
 	Progress   *FileProgress   `json:"progress,omitempty"`
+	ThumbURL   string          `json:"thumb_url,omitempty"`
 }
 
 type EpisodeDetail struct {
@@ -230,14 +238,19 @@ var ErrNotFound = errors.New("not found")
 
 const fileCols = `m.id, m.rel_path, m.size, m.part, m.is_extra, COALESCE(m.duration_s, 0),
 	COALESCE(m.video_codec, ''), COALESCE(m.width, 0), COALESCE(m.height, 0), COALESCE(m.bitrate, 0),
-	m.audio_codecs, m.subtitle_tracks, COALESCE(m.probe_error, '')`
+	m.audio_codecs, m.subtitle_tracks, COALESCE(m.probe_error, ''), COALESCE(m.thumb_path, ''), m.mtime`
 
 func scanFile(rows *sql.Rows) (MediaFile, int64, error) {
 	var f MediaFile
 	var epID sql.NullInt64
 	var audio, subs string
+	var thumb string
+	var mtime int64
 	err := rows.Scan(&f.ID, &f.RelPath, &f.Size, &f.Part, &f.Extra, &f.DurationS, &f.VideoCodec,
-		&f.Width, &f.Height, &f.Bitrate, &audio, &subs, &f.ProbeError, &epID)
+		&f.Width, &f.Height, &f.Bitrate, &audio, &subs, &f.ProbeError, &thumb, &mtime, &epID)
+	if thumb != "" {
+		f.ThumbURL = fmt.Sprintf("/api/v1/images/thumb/%d?v=%d", f.ID, mtime)
+	}
 	f.Audio, f.Subtitles = json.RawMessage(audio), json.RawMessage(subs)
 	return f, epID.Int64, err
 }
@@ -333,6 +346,8 @@ func (s *Scanner) ImagePath(ctx context.Context, kind string, id int64) (string,
 		q = `SELECT COALESCE(backdrop_path, '') FROM titles WHERE id = ?`
 	case "still":
 		q = `SELECT COALESCE(still_path, '') FROM episodes WHERE id = ?`
+	case "thumb":
+		q = `SELECT COALESCE(thumb_path, '') FROM media_files WHERE id = ?`
 	default:
 		return "", ErrNotFound
 	}

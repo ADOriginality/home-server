@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { errorMessage } from "../api";
-import { PosterCard } from "../Cards";
+import { TitleCard } from "../Cards";
 import { browse, fetchGenres, type BrowseParams, type Title } from "../catalog";
 
-const select = "min-h-11 rounded-md bg-zinc-800 px-3 text-sm text-zinc-100 ring-1 ring-zinc-700";
+const select = "min-h-11 rounded-md border border-white/20 bg-black/60 px-3 text-sm text-zinc-100 hover:border-white/40";
 
 function Grid({ titles }: { titles: Title[] }) {
   return (
-    <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8">
+    <div className="grid grid-cols-2 gap-x-[var(--tile-gap)] gap-y-5 sm:grid-cols-3 lg:grid-cols-4 min-[1400px]:grid-cols-5 min-[1900px]:grid-cols-6">
       {titles.map((t) => (
-        <PosterCard key={t.id} title={t} />
+        <TitleCard key={t.id} title={t} />
       ))}
     </div>
   );
@@ -61,9 +61,9 @@ export function BrowsePage({ kind }: { kind: "movie" | "show" }) {
   const { titles, total, error, more } = useBrowse({ kind, genre, sort, watched });
 
   return (
-    <div className="px-4 pt-4 pb-12 sm:px-8">
-      <div className="mb-5 flex flex-wrap items-center gap-3">
-        <h1 className="mr-auto text-2xl font-bold">{kind === "movie" ? "Movies" : "Shows"}</h1>
+    <div className="gutter pt-20 pb-16 sm:pt-24">
+      <div className="mb-6 flex flex-wrap items-center gap-3">
+        <h1 className="mr-auto text-2xl font-bold sm:text-3xl">{kind === "movie" ? "Movies" : "Shows"}</h1>
         <select aria-label="Genre" value={genre} onChange={(e) => setGenre(e.target.value)} className={select}>
           <option value="">All genres</option>
           {genres.map((g) => (
@@ -87,7 +87,7 @@ export function BrowsePage({ kind }: { kind: "movie" | "show" }) {
       {titles && <Grid titles={titles} />}
       {titles && titles.length < total && (
         <div className="mt-6 text-center">
-          <button type="button" onClick={() => void more()} className="min-h-11 rounded-md bg-zinc-800 px-6 ring-1 ring-zinc-700 hover:bg-zinc-700">
+          <button type="button" onClick={() => void more()} className="min-h-11 rounded-md border border-white/20 px-6 hover:bg-white/10">
             Show more
           </button>
         </div>
@@ -113,7 +113,7 @@ export function SearchPage() {
   const { titles, error } = useBrowse({ q }, q.length > 0);
 
   return (
-    <div className="px-4 pt-4 pb-12 sm:px-8">
+    <div className="gutter pt-20 pb-16 sm:pt-24">
       <input
         ref={input}
         type="search"
@@ -121,7 +121,7 @@ export function SearchPage() {
         onChange={(e) => setText(e.target.value)}
         placeholder="Titles, actors, episode names"
         aria-label="Search"
-        className="mb-6 min-h-12 w-full rounded-md bg-zinc-800 px-4 text-lg text-zinc-100 ring-1 ring-zinc-700 focus:ring-2 focus:ring-red-600 focus:outline-none"
+        className="mb-8 min-h-12 w-full max-w-3xl rounded-md border border-white/20 bg-black/60 px-4 text-lg text-zinc-100 placeholder:text-zinc-500 focus:border-white/60 focus:outline-none"
       />
       {error && <p className="text-red-400">{error}</p>}
       {q && titles && titles.length === 0 && <p className="text-zinc-400">No matches for "{q}".</p>}

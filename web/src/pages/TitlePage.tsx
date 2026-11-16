@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { errorMessage } from "../api";
-import { PlayIcon, ProgressBar } from "../Cards";
+import { PlayIcon, ProgressBar, WideArt } from "../Cards";
+import { fetchTitle, setWatched, wideArt, type Episode, type TitleDetail } from "../catalog";
 import DownloadButton from "../DownloadButton";
-import { fetchTitle, setWatched, type Episode, type TitleDetail } from "../catalog";
 import { formatTime, fraction } from "../player";
 import { Link, navigate } from "../router";
 
@@ -27,149 +27,197 @@ export default function TitlePage({ id }: { id: number }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  if (error) return <p className="p-8 text-red-400">{error}</p>;
-  if (!t) return <div className="m-8 h-64 animate-pulse rounded-xl bg-zinc-900" />;
+  if (error) return <p className="gutter pt-24 text-red-400">{error}</p>;
+  if (!t) return <div className="h-[60vh] animate-pulse bg-zinc-900" />;
 
   const seasons = t.seasons;
   const current = seasons.find((s) => s.number === season) ?? seasons.find((s) => s.number > 0) ?? seasons[0];
   const extras = t.files.filter((f) => f.extra);
+  const parts = t.files.filter((f) => !f.extra);
+  const firstThumb = t.files.find((f) => f.thumb_url)?.thumb_url ?? seasons.flatMap((s) => s.episodes).find((e) => e.files[0]?.thumb_url)?.files[0]?.thumb_url;
+  const art = t.backdrop_url ?? firstThumb;
   const runtime = t.runtime_min ? `${Math.floor(t.runtime_min / 60) ? `${Math.floor(t.runtime_min / 60)}h ` : ""}${t.runtime_min % 60}m` : "";
   const toggleWatched = () => void setWatched(t.id, !t.watched).then(load, (e) => setError(errorMessage(e)));
+  const playLabel = t.play
+    ? t.play.resume
+      ? t.kind === "show"
+        ? `Resume ${t.play.label.replace(t.name + " ", "")}`
+        : `Resume from ${formatTime(t.play.position_s)}`
+      : t.kind === "show"
+        ? `Play ${t.play.label.replace(t.name + " ", "")}`
+        : "Play"
+    : "";
 
   return (
-    <div className="pb-12">
-      <section className="relative -mt-14 min-h-[55vh] w-full overflow-hidden">
-        {t.backdrop_url && <img src={t.backdrop_url} alt="" className="absolute inset-0 size-full object-cover" />}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#0b0b0f] via-[#0b0b0f]/70 to-[#0b0b0f]/20" />
-        <div className="relative flex min-h-[55vh] items-end gap-6 px-4 pt-24 pb-6 sm:px-8">
-          {t.poster_url && (
-            <img src={t.poster_url} alt="" className="hidden aspect-[2/3] w-44 shrink-0 rounded-lg shadow-2xl ring-1 ring-white/10 sm:block" />
-          )}
-          <div className="max-w-2xl">
-            <h1 className="text-3xl font-black sm:text-5xl">{t.name}</h1>
-            <p className="mt-2 flex flex-wrap gap-x-3 text-sm text-zinc-300">
-              {t.year && <span>{t.year}</span>}
-              {runtime && <span>{runtime}</span>}
-              {t.rating ? <span>{t.rating.toFixed(1)} / 10</span> : null}
-              {t.kind === "show" && <span>{t.seasons.filter((s) => s.number > 0).length || t.seasons.length} seasons</span>}
-              {t.genres.length > 0 && <span>{t.genres.join(", ")}</span>}
-            </p>
-            {t.tagline && <p className="mt-3 text-zinc-400 italic">{t.tagline}</p>}
-            {t.overview && <p className="mt-3 text-zinc-200">{t.overview}</p>}
-            <div className="mt-5 flex flex-wrap gap-3">
-              {t.play && (
-                <Link
-                  to={`/watch/${t.play.file_id}`}
-                  className="flex min-h-11 items-center gap-2 rounded-md bg-white px-5 font-semibold text-black hover:bg-zinc-200"
-                >
-                  <PlayIcon className="size-5" />
-                  {t.play.resume ? `Resume ${t.kind === "show" ? t.play.label.replace(t.name + " ", "") : `from ${formatTime(t.play.position_s)}`}` : t.kind === "show" ? `Play ${t.play.label.replace(t.name + " ", "")}` : "Play"}
-                </Link>
-              )}
-              <button
-                type="button"
-                onClick={toggleWatched}
-                className="min-h-11 rounded-md bg-zinc-700/80 px-5 font-semibold hover:bg-zinc-600"
-                aria-pressed={t.watched}
-              >
-                {t.watched ? "Watched" : "Mark watched"}
-              </button>
-              {t.kind === "movie" && t.play && <DownloadButton fileId={t.play.file_id} titleId={t.id} label={t.name} />}
-            </div>
-            {t.cast && t.cast.length > 0 && (
-              <p className="mt-4 text-sm text-zinc-400">
-                <span className="text-zinc-500">Cast: </span>
-                {t.cast.slice(0, 6).map((c) => c.name).join(", ")}
-              </p>
+    <div className="pb-16">
+      <section className="relative min-h-[70svh] w-full overflow-hidden sm:min-h-[78vh]">
+        <div className="absolute inset-0">
+          <WideArt src={art} id={t.id} name="" eager />
+        </div>
+        <div className="absolute inset-0 bg-gradient-to-t from-[#141414] via-[#141414]/55 to-black/20" />
+        <div className="absolute inset-0 hidden bg-gradient-to-r from-black/85 via-black/40 to-transparent md:block" />
+        <div className="gutter relative flex min-h-[70svh] items-end pt-28 pb-8 sm:min-h-[78vh] sm:pb-12">
+          <div className="flex items-end gap-8">
+            {t.poster_url && (
+              <img src={t.poster_url} alt="" className="hidden aspect-[2/3] w-48 shrink-0 rounded-md shadow-2xl ring-1 ring-white/10 lg:block xl:w-56" />
             )}
+            <div className="max-w-2xl">
+              <h1 className="text-[clamp(2rem,5.5vw,4.5rem)] leading-[1.05] font-black tracking-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.6)]">{t.name}</h1>
+              <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-zinc-300 sm:text-base">
+                {t.rating ? <span className="font-semibold text-green-400">{Math.round(t.rating * 10)}% rating</span> : null}
+                {t.year && <span>{t.year}</span>}
+                {runtime && <span>{runtime}</span>}
+                {t.kind === "show" && (
+                  <span>
+                    {seasons.filter((s) => s.number > 0).length || seasons.length} season{(seasons.filter((s) => s.number > 0).length || seasons.length) === 1 ? "" : "s"}
+                  </span>
+                )}
+                {t.genres.length > 0 && <span>{t.genres.slice(0, 3).join(", ")}</span>}
+              </p>
+              {t.tagline && <p className="mt-3 text-zinc-400 italic">{t.tagline}</p>}
+              {t.overview && <p className="mt-3 text-sm leading-relaxed text-zinc-100 sm:text-base lg:text-lg">{t.overview}</p>}
+              <div className="mt-5 flex flex-wrap items-center gap-3">
+                {t.play && (
+                  <Link
+                    to={`/watch/${t.play.file_id}`}
+                    className="flex min-h-11 items-center gap-2 rounded-md bg-white px-6 text-base font-bold text-black hover:bg-white/80 sm:text-lg"
+                  >
+                    <PlayIcon className="size-6" />
+                    {playLabel}
+                  </Link>
+                )}
+                <button
+                  type="button"
+                  onClick={toggleWatched}
+                  aria-pressed={t.watched}
+                  title={t.watched ? "Mark as not watched" : "Mark as watched"}
+                  className="flex min-h-11 items-center gap-2 rounded-md bg-zinc-500/50 px-5 font-semibold backdrop-blur-sm hover:bg-zinc-500/35"
+                >
+                  <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+                    {t.watched ? <path d="M5 12l5 5L20 7" /> : <path d="M12 5v14M5 12h14" />}
+                  </svg>
+                  {t.watched ? "Watched" : "Mark watched"}
+                </button>
+                {t.kind === "movie" && t.play && <DownloadButton fileId={t.play.file_id} titleId={t.id} label={t.name} />}
+              </div>
+              {t.cast && t.cast.length > 0 && (
+                <p className="mt-4 text-sm text-zinc-400">
+                  <span className="text-zinc-500">Cast: </span>
+                  {t.cast.slice(0, 6).map((c) => c.name).join(", ")}
+                </p>
+              )}
+            </div>
           </div>
         </div>
       </section>
 
       {seasons.length > 0 && current && (
-        <section className="px-4 sm:px-8">
-          <div className="no-scrollbar mb-4 flex gap-2 overflow-x-auto">
-            {seasons.map((s) => (
-              <button
-                key={s.number}
-                type="button"
-                onClick={() => setSeason(s.number)}
-                className={`min-h-11 shrink-0 rounded-full px-4 text-sm ring-1 ${s.number === current.number ? "bg-white font-semibold text-black ring-white" : "text-zinc-300 ring-zinc-700 hover:bg-zinc-800"}`}
+        <section className="gutter mt-2">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-xl font-bold sm:text-2xl">Episodes</h2>
+            {seasons.length > 1 && (
+              <select
+                aria-label="Season"
+                value={current.number}
+                onChange={(e) => setSeason(Number(e.target.value))}
+                className="min-h-11 rounded-md border border-white/25 bg-[#242424] px-4 text-base font-semibold text-zinc-100"
               >
-                {s.number === 0 ? "Specials" : `Season ${s.number}`}
-              </button>
-            ))}
+                {seasons.map((s) => (
+                  <option key={s.number} value={s.number}>
+                    {s.number === 0 ? "Specials" : `Season ${s.number}`}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
-          <ol className="space-y-3">
+          <ol className="divide-y divide-white/10 border-y border-white/10">
             {current.episodes.map((e) => (
-              <EpisodeRow key={e.id} ep={e} />
+              <EpisodeRow key={e.id} ep={e} titleId={t.id} fallbackArt={wideArt(t)} />
             ))}
           </ol>
         </section>
       )}
 
-      {t.kind === "movie" && t.files.filter((f) => !f.extra).length > 1 && (
-        <section className="px-4 sm:px-8">
-          <h2 className="mb-3 text-lg font-semibold">Parts</h2>
-          <ul className="space-y-2">
-            {t.files
-              .filter((f) => !f.extra)
-              .map((f) => (
-                <li key={f.id}>
-                  <Link to={`/watch/${f.id}`} className="flex min-h-11 items-center gap-3 rounded-md bg-zinc-900 px-4 hover:bg-zinc-800">
-                    <PlayIcon className="size-4" /> Part {f.part || 1}
-                  </Link>
-                </li>
-              ))}
-          </ul>
+      {t.kind === "movie" && parts.length > 1 && (
+        <section className="gutter mt-6">
+          <h2 className="mb-4 text-xl font-bold sm:text-2xl">Parts</h2>
+          <div className="grid grid-cols-2 gap-[var(--tile-gap)] sm:grid-cols-3 lg:grid-cols-4">
+            {parts.map((f) => (
+              <Link key={f.id} to={`/watch/${f.id}`} className="group block">
+                <div className="relative aspect-video overflow-hidden rounded-md bg-zinc-900">
+                  <WideArt src={f.thumb_url ?? art} id={f.id} name={`Part ${f.part || 1}`} />
+                  <PlayOverlay />
+                </div>
+                <div className="mt-1.5 text-sm text-zinc-300">Part {f.part || 1}</div>
+              </Link>
+            ))}
+          </div>
         </section>
       )}
 
       {extras.length > 0 && (
-        <section className="mt-8 px-4 sm:px-8">
-          <h2 className="mb-3 text-lg font-semibold">Extras</h2>
-          <ul className="space-y-2">
-            {extras.map((f) => (
-              <li key={f.id}>
-                <Link to={`/watch/${f.id}`} className="flex min-h-11 items-center gap-3 rounded-md bg-zinc-900 px-4 hover:bg-zinc-800">
-                  <PlayIcon className="size-4" /> {f.rel_path.split("/").pop()?.replace(/\.[^.]+$/, "")}
+        <section className="gutter mt-10">
+          <h2 className="mb-4 text-xl font-bold sm:text-2xl">Extras</h2>
+          <div className="grid grid-cols-2 gap-[var(--tile-gap)] sm:grid-cols-3 lg:grid-cols-4">
+            {extras.map((f) => {
+              const name = f.rel_path.split("/").pop()?.replace(/\.[^.]+$/, "") ?? "Extra";
+              return (
+                <Link key={f.id} to={`/watch/${f.id}`} className="group block">
+                  <div className="relative aspect-video overflow-hidden rounded-md bg-zinc-900">
+                    <WideArt src={f.thumb_url} id={f.id} name={name} />
+                    <PlayOverlay />
+                  </div>
+                  <div className="mt-1.5 truncate text-sm text-zinc-300">{name}</div>
                 </Link>
-              </li>
-            ))}
-          </ul>
+              );
+            })}
+          </div>
         </section>
       )}
     </div>
   );
 }
 
-function EpisodeRow({ ep }: { ep: Episode }) {
+function PlayOverlay() {
+  return (
+    <div className="absolute inset-0 flex items-center justify-center bg-black/0 motion-safe:transition group-hover:bg-black/30">
+      <span className="flex size-11 items-center justify-center rounded-full border-2 border-white/90 bg-black/50 opacity-0 motion-safe:transition group-hover:opacity-100">
+        <PlayIcon className="ml-0.5 size-5 text-white" />
+      </span>
+    </div>
+  );
+}
+
+function EpisodeRow({ ep, titleId, fallbackArt }: { ep: Episode; titleId: number; fallbackArt?: string }) {
   const file = ep.files[0];
   if (!file) return null;
   const p = file.progress;
   const label = ep.number_end > ep.number ? `${ep.number}-${ep.number_end}` : `${ep.number}`;
+  const minutes = file.duration_s ? Math.round(file.duration_s / 60) : 0;
   return (
-    <li>
-      <Link to={`/watch/${file.id}`} className="group flex gap-4 rounded-lg p-2 hover:bg-zinc-900">
-        <div className="relative aspect-video w-36 shrink-0 overflow-hidden rounded-md bg-zinc-800 sm:w-52">
-          {ep.still_url && <img src={ep.still_url} alt="" loading="lazy" className="size-full object-cover" />}
-          <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100">
-            <PlayIcon className="size-10 text-white drop-shadow" />
-          </div>
+    <li className="flex items-center gap-3 sm:gap-5">
+      <span className="hidden w-8 shrink-0 text-center text-2xl text-zinc-500 sm:block">{label}</span>
+      <Link to={`/watch/${file.id}`} className="group flex min-w-0 flex-1 items-center gap-3 rounded-md py-4 sm:gap-5">
+        <div className="relative aspect-video w-32 shrink-0 overflow-hidden rounded-md bg-zinc-900 sm:w-44 lg:w-56">
+          <WideArt src={ep.still_url ?? file.thumb_url ?? fallbackArt} id={titleId * 1000 + ep.id} name={`Episode ${label}`} />
+          <PlayOverlay />
           <div className="absolute inset-x-0 bottom-0">
             <ProgressBar value={p?.completed ? 1 : fraction(p?.position_s, p?.duration_s || file.duration_s)} />
           </div>
         </div>
-        <div className="min-w-0 py-1">
-          <h3 className="font-semibold text-zinc-100">
-            {label}. {ep.name || `Episode ${label}`}
-            {p?.completed && <span className="ml-2 text-xs font-normal text-zinc-500">Watched</span>}
-          </h3>
-          {file.duration_s ? <p className="text-xs text-zinc-500">{Math.round(file.duration_s / 60)} min</p> : null}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline justify-between gap-3">
+            <h3 className="truncate font-semibold text-zinc-100 sm:text-lg">
+              <span className="sm:hidden">{label}. </span>
+              {ep.name || `Episode ${label}`}
+            </h3>
+            {minutes > 0 && <span className="shrink-0 text-sm text-zinc-400">{minutes}m</span>}
+          </div>
+          {p?.completed && <span className="text-xs text-zinc-500">Watched</span>}
           {ep.overview && <p className="mt-1 line-clamp-2 text-sm text-zinc-400 sm:line-clamp-3">{ep.overview}</p>}
         </div>
       </Link>
-      <div className="flex justify-end px-2">
+      <div className="shrink-0">
         <DownloadButton fileId={file.id} label={ep.name ? `Episode ${label}: ${ep.name}` : `Episode ${label}`} compact />
       </div>
     </li>

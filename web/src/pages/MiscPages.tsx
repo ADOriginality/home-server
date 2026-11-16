@@ -10,8 +10,8 @@ import UsersPanel from "../UsersPanel";
 
 function Page({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-6 px-4 pt-4 pb-12">
-      <h1 className="w-full max-w-2xl text-2xl font-bold">{title}</h1>
+    <div className="gutter flex flex-col items-center gap-6 pt-20 pb-16 sm:pt-24">
+      <h1 className="w-full max-w-3xl text-2xl font-bold sm:text-3xl">{title}</h1>
       {children}
     </div>
   );

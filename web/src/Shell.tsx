@@ -1,63 +1,73 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { User } from "./auth";
 import { Link, useLocation } from "./router";
 
 export default function Shell({ user, onSignOut, children }: { user: User; onSignOut: () => void; children: ReactNode }) {
   const { path } = useLocation();
   const [menu, setMenu] = useState(false);
+  const [solid, setSolid] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setSolid(window.scrollY > 24);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  useEffect(() => setMenu(false), [path]);
+
   const tab = (to: string, label: string) => {
     const active = to === "/" ? path === "/" : path.startsWith(to);
     return (
       <Link
         to={to}
-        className={`flex min-h-11 shrink-0 items-center px-1.5 text-sm sm:px-2 ${active ? "font-semibold text-white" : "text-zinc-400 hover:text-zinc-200"}`}
+        className={`flex min-h-11 shrink-0 items-center px-1.5 text-sm transition-colors sm:px-2.5 sm:text-[0.95rem] ${active ? "font-semibold text-white" : "text-zinc-300 hover:text-zinc-100"}`}
         aria-current={active ? "page" : undefined}
       >
         {label}
       </Link>
     );
   };
+
   return (
     <div className="min-h-dvh text-zinc-100">
-      <header className="sticky top-0 z-30 bg-gradient-to-b from-black/90 to-black/40 backdrop-blur-sm">
-        <nav className="flex items-center gap-1 px-3 sm:gap-3 sm:px-8">
-          <Link to="/" className="mr-1 flex min-h-11 shrink-0 items-center text-xl font-black tracking-tight text-red-600 sm:mr-2 sm:text-2xl">
+      <header
+        className={`fixed inset-x-0 top-0 z-40 transition-colors duration-300 ${
+          solid ? "bg-[#141414]/95 shadow-lg shadow-black/30 backdrop-blur" : "bg-gradient-to-b from-black/80 via-black/40 to-transparent"
+        }`}
+      >
+        <nav className="gutter flex h-14 items-center gap-2 sm:h-16 sm:gap-6">
+          <Link to="/" className="flex min-h-11 shrink-0 items-center text-xl font-black tracking-tight text-red-600 sm:text-2xl lg:text-3xl">
             DriveFlix
           </Link>
-          <div className="no-scrollbar flex min-w-0 flex-1 items-center overflow-x-auto sm:gap-2">
+          <div className="no-scrollbar flex min-w-0 flex-1 items-center overflow-x-auto">
             {tab("/", "Home")}
-            {tab("/movies", "Movies")}
             {tab("/shows", "Shows")}
-            {tab("/search", "Search")}
+            {tab("/movies", "Movies")}
           </div>
+          <Link to="/search" aria-label="Search" className={`flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-white/10 ${path === "/search" ? "text-white" : "text-zinc-200"}`}>
+            <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="M20 20l-3.5-3.5" />
+            </svg>
+          </Link>
           <div className="relative shrink-0">
             <button
               type="button"
               onClick={() => setMenu(!menu)}
               aria-expanded={menu}
               aria-label="Account menu"
-              className="flex size-11 items-center justify-center rounded-full bg-zinc-800 text-sm font-semibold uppercase ring-1 ring-zinc-700"
+              className="flex size-9 items-center justify-center rounded-md bg-gradient-to-br from-red-500 to-red-800 text-sm font-bold uppercase shadow"
             >
               {user.username.slice(0, 1)}
             </button>
             {menu && (
-              <div className="absolute right-0 mt-2 w-48 overflow-hidden rounded-lg bg-zinc-900 text-sm shadow-xl ring-1 ring-zinc-700" onClick={() => setMenu(false)}>
-                <div className="border-b border-zinc-800 px-4 py-3 text-zinc-400">Signed in as {user.username}</div>
-                {user.role === "admin" && (
-                  <Link to="/admin" className="block px-4 py-3 hover:bg-zinc-800">
-                    Admin
-                  </Link>
-                )}
-                <Link to="/downloads" className="block px-4 py-3 hover:bg-zinc-800">
-                  Downloads
-                </Link>
-                <Link to="/account" className="block px-4 py-3 hover:bg-zinc-800">
-                  Account
-                </Link>
-                <Link to="/about" className="block px-4 py-3 hover:bg-zinc-800">
-                  About
-                </Link>
-                <button type="button" onClick={onSignOut} className="block w-full px-4 py-3 text-left hover:bg-zinc-800">
+              <div className="absolute right-0 mt-3 w-56 overflow-hidden rounded-md border border-white/10 bg-black/95 text-sm shadow-2xl">
+                <div className="border-b border-white/10 px-4 py-3 text-zinc-400">Signed in as {user.username}</div>
+                {user.role === "admin" && <MenuLink to="/admin">Admin</MenuLink>}
+                <MenuLink to="/downloads">Downloads</MenuLink>
+                <MenuLink to="/account">Account</MenuLink>
+                <MenuLink to="/about">About</MenuLink>
+                <button type="button" onClick={onSignOut} className="block w-full border-t border-white/10 px-4 py-3 text-left hover:bg-white/10">
                   Sign out
                 </button>
               </div>
@@ -65,7 +75,15 @@ export default function Shell({ user, onSignOut, children }: { user: User; onSig
           </div>
         </nav>
       </header>
-      {children}
+      <main>{children}</main>
     </div>
+  );
+}
+
+function MenuLink({ to, children }: { to: string; children: ReactNode }) {
+  return (
+    <Link to={to} className="block px-4 py-3 hover:bg-white/10">
+      {children}
+    </Link>
   );
 }

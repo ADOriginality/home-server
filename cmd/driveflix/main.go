@@ -186,16 +186,24 @@ func run(args []string, console io.Writer) (stopReason string, err error) {
 		Concurrency: 2,
 	}
 	meta := &metadata.Worker{DB: database, Paths: paths, Client: metadata.NewClient(cfg.TMDB.APIKey), Log: log}
-	if meta.Enabled() {
-		// Fetch posters and descriptions after every scan (only new or
-		// stale titles are looked up).
-		scanner.AfterScan = func(ctx context.Context) {
+	if !meta.Enabled() {
+		log.Info("no TMDB API key in config; posters and descriptions are off (frame grabs are used instead)")
+	}
+	thumbs := &library.Thumbnailer{S: scanner}
+	if _, err := os.Stat(paths.Tool("ffmpeg")); err == nil {
+		thumbs.FFmpeg = paths.Tool("ffmpeg")
+	}
+	// After every scan: grab frames from new videos for tiles, then fetch
+	// TMDB posters and descriptions for new or stale titles.
+	scanner.AfterScan = func(ctx context.Context) {
+		if _, err := thumbs.Run(ctx); err != nil && ctx.Err() == nil {
+			log.Warn("thumbnails", "err", err)
+		}
+		if meta.Enabled() {
 			if _, err := meta.StartJob(ctx); err != nil && !errors.Is(err, metadata.ErrBusy) {
 				log.Warn("could not start metadata update", "err", err)
 			}
 		}
-	} else {
-		log.Info("no TMDB API key in config; posters and descriptions are off")
 	}
 	defer meta.Wait()
 	if err := scanner.MarkInterrupted(ctx); err != nil {

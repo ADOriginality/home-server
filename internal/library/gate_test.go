@@ -216,3 +216,45 @@ func TestPhase1Gate(t *testing.T) {
 		t.Fatalf("rescan %+v", r2)
 	}
 }
+
+func TestThumbnailsFromVideo(t *testing.T) {
+	ffmpeg := findTool(t, "ffmpeg")
+	mp4, _ := makeSamples(t, ffmpeg)
+	f := newFixture(t)
+	f.s.Prober = FFprobe{Path: findTool(t, "ffprobe")}
+	copyFile(t, mp4, filepath.Join(f.paths.Media, "Shows", "Kids Show (2005)", "Season 01", "Kids Show - S01E01.mp4"))
+	os.WriteFile(filepath.Join(f.paths.Media, "Movies", "Broken (2000).mp4"), []byte("junk"), 0o644)
+	if _, err := f.s.Scan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	th := &Thumbnailer{S: f.s, FFmpeg: ffmpeg}
+	made, err := th.Run(context.Background())
+	if err != nil || made != 1 {
+		t.Fatalf("made %d err %v", made, err)
+	}
+	var rel string
+	f.db.QueryRow(`SELECT thumb_path FROM media_files WHERE rel_path LIKE '%S01E01%'`).Scan(&rel)
+	abs, _ := f.paths.Abs(rel)
+	b, err := os.ReadFile(abs)
+	if err != nil || len(b) < 500 || b[0] != 0xFF || b[1] != 0xD8 {
+		t.Fatalf("thumbnail is not a JPEG: %d bytes, %v", len(b), err)
+	}
+	// The unreadable file is skipped (no video codec), and nothing is redone.
+	if made, _ := th.Run(context.Background()); made != 0 {
+		t.Fatalf("second run made %d", made)
+	}
+	list, _ := f.s.ListTitles(context.Background(), "show")
+	if len(list) != 1 || list[0].ThumbURL == "" {
+		t.Fatalf("title has no thumb_url: %+v", list)
+	}
+	d, _ := f.s.GetTitle(context.Background(), list[0].ID)
+	if d.Seasons[0].Episodes[0].Files[0].ThumbURL == "" {
+		t.Fatal("episode file has no thumb_url")
+	}
+	// A changed file gets a new thumbnail.
+	os.Chtimes(filepath.Join(f.paths.Media, "Shows", "Kids Show (2005)", "Season 01", "Kids Show - S01E01.mp4"), time.Now(), time.Now().Add(time.Hour))
+	f.s.Scan(context.Background())
+	if made, _ := th.Run(context.Background()); made != 1 {
+		t.Fatalf("changed file not re-thumbnailed: %d", made)
+	}
+}

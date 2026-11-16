@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { errorMessage } from "../api";
-import { ContinueCard, PlayIcon, PosterCard, PosterSkeletons, Row } from "../Cards";
-import { fetchHome, type Home } from "../catalog";
+import { ContinueCard, PlayIcon, Row, TileSkeletons, TitleCard, WideArt } from "../Cards";
+import { fetchHome, wideArt, type Home, type Title } from "../catalog";
 import { Link } from "../router";
 
 export default function HomePage() {
@@ -11,62 +11,95 @@ export default function HomePage() {
     fetchHome().then(setHome, (e) => setError(errorMessage(e)));
   }, []);
 
-  if (error) return <p className="p-8 text-red-400">{error}</p>;
+  if (error) return <p className="gutter pt-24 text-red-400">{error}</p>;
   if (!home) {
     return (
-      <div className="pt-8">
+      <div className="pt-24">
         <Row title="Loading">
-          <PosterSkeletons />
+          <TileSkeletons />
         </Row>
       </div>
     );
   }
   if (home.rows.length === 0) {
     return (
-      <div className="mx-auto max-w-lg p-8 text-center text-zinc-400">
-        <h1 className="mb-2 text-xl font-semibold text-zinc-100">Nothing here yet</h1>
-        Movies go in <code className="text-zinc-200">Media\Movies</code> and shows in <code className="text-zinc-200">Media\Shows</code> on the
-        drive. They appear here after the next scan.
+      <div className="gutter mx-auto max-w-xl pt-32 text-center text-zinc-400">
+        <h1 className="mb-3 text-2xl font-bold text-zinc-100">Nothing here yet</h1>
+        Movies go in <code className="text-zinc-200">Media\Movies</code> and shows in <code className="text-zinc-200">Media\Shows</code> on the drive.
+        They appear here after the next scan.
       </div>
     );
   }
-  const hero = home.hero;
+
+  // Hero: the server's pick if it has artwork, else the first title with a frame grab.
+  const all = home.rows.flatMap((r) => r.titles ?? []);
+  const hero: Title | undefined = home.hero ?? all.find((t) => wideArt(t)) ?? all[0];
+
   return (
-    <div className="pb-12">
-      {hero && (
-        <section className="relative -mt-14 mb-6 aspect-[4/3] max-h-[75vh] w-full overflow-hidden sm:aspect-[21/9]">
-          {hero.backdrop_url && <img src={hero.backdrop_url} alt="" className="absolute inset-0 size-full object-cover" />}
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0b0b0f] via-[#0b0b0f]/40 to-transparent" />
-          <div className="absolute inset-x-0 bottom-0 max-w-2xl p-4 sm:p-8">
-            <h1 className="text-3xl font-black drop-shadow sm:text-5xl">{hero.name}</h1>
-            {hero.overview && <p className="mt-2 line-clamp-3 text-sm text-zinc-200 drop-shadow sm:text-base">{hero.overview}</p>}
-            <div className="mt-4 flex gap-3">
-              <Link to={`/title/${hero.id}?play=1`} className="flex min-h-11 items-center gap-2 rounded-md bg-white px-5 font-semibold text-black hover:bg-zinc-200">
-                <PlayIcon className="size-5" /> Play
-              </Link>
-              <Link to={`/title/${hero.id}`} className="flex min-h-11 items-center rounded-md bg-zinc-600/80 px-5 font-semibold hover:bg-zinc-500/80">
-                More info
-              </Link>
-            </div>
-          </div>
-        </section>
-      )}
-      <div className={hero ? "" : "pt-6"}>
+    <div className="pb-16">
+      {hero ? <Hero title={hero} /> : <div className="h-24" />}
+      <div className={hero ? "relative z-10 -mt-[12vw] sm:-mt-[8vw] lg:-mt-[6vw]" : ""}>
         {home.rows.map((row) => (
           <Row key={row.id} title={row.title}>
             {row.items?.map((it) => (
-              <div key={it.file_id} className="w-64 shrink-0 snap-start sm:w-72">
+              <div key={it.file_id} className="tile">
                 <ContinueCard item={it} />
               </div>
             ))}
             {row.titles?.map((t) => (
-              <div key={t.id} className="w-32 shrink-0 snap-start sm:w-40">
-                <PosterCard title={t} />
+              <div key={t.id} className="tile">
+                <TitleCard title={t} />
               </div>
             ))}
           </Row>
         ))}
       </div>
     </div>
+  );
+}
+
+function Hero({ title }: { title: Title }) {
+  return (
+    <section className="relative h-[72svh] min-h-[420px] w-full overflow-hidden sm:h-[80vh] sm:max-h-[56.25vw] sm:min-h-[480px]">
+      <div className="absolute inset-0">
+        <WideArt src={wideArt(title)} id={title.id} name="" eager />
+      </div>
+      {/* Fades into the page like Netflix: dark at the bottom and on the left. */}
+      <div className="absolute inset-0 bg-gradient-to-t from-[#141414] via-[#141414]/30 to-black/30" />
+      <div className="absolute inset-0 hidden bg-gradient-to-r from-black/75 via-black/25 to-transparent sm:block" />
+      <div className="gutter absolute inset-x-0 bottom-[16vw] sm:bottom-[12vw] lg:bottom-[9vw]">
+        <div className="max-w-xl lg:max-w-2xl">
+          <h1 className="text-[clamp(2rem,6vw,4.75rem)] leading-[1.02] font-black tracking-tight text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.6)]">
+            {title.name}
+          </h1>
+          <p className="mt-2 flex flex-wrap gap-x-3 text-sm text-zinc-200 drop-shadow sm:text-base">
+            {title.year ? <span>{title.year}</span> : null}
+            {title.kind === "show" ? <span>{title.episodes} episodes</span> : <span>Movie</span>}
+            {title.genres.slice(0, 2).map((g) => (
+              <span key={g}>{g}</span>
+            ))}
+          </p>
+          {title.overview && <p className="mt-3 line-clamp-3 max-w-xl text-sm text-zinc-100 drop-shadow sm:text-base lg:text-lg">{title.overview}</p>}
+          <div className="mt-4 flex gap-3 sm:mt-6">
+            <Link
+              to={`/title/${title.id}?play=1`}
+              className="flex min-h-11 items-center gap-2 rounded-md bg-white px-5 text-base font-bold text-black hover:bg-white/80 sm:px-7 sm:text-lg"
+            >
+              <PlayIcon className="size-6" /> Play
+            </Link>
+            <Link
+              to={`/title/${title.id}`}
+              className="flex min-h-11 items-center gap-2 rounded-md bg-zinc-500/60 px-5 text-base font-bold text-white backdrop-blur-sm hover:bg-zinc-500/45 sm:px-7 sm:text-lg"
+            >
+              <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 11v5M12 8h.01" />
+              </svg>
+              More info
+            </Link>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }

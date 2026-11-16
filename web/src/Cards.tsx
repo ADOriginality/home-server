@@ -1,66 +1,148 @@
-import type { ContinueItem, Title } from "./catalog";
+import { useRef, useState, type ReactNode } from "react";
+import { placeholderHue, wideArt, type ContinueItem, type Title } from "./catalog";
 import { fraction } from "./player";
 import { Link } from "./router";
 
-export function ProgressBar({ value }: { value: number }) {
+export function ProgressBar({ value, className = "" }: { value: number; className?: string }) {
   if (value <= 0) return null;
   return (
-    <div className="h-1 w-full bg-zinc-700/80" role="progressbar" aria-valuenow={Math.round(value * 100)} aria-valuemin={0} aria-valuemax={100}>
+    <div className={`h-1 w-full bg-white/25 ${className}`} role="progressbar" aria-valuenow={Math.round(value * 100)} aria-valuemin={0} aria-valuemax={100}>
       <div className="h-1 bg-red-600" style={{ width: `${value * 100}%` }} />
     </div>
   );
 }
 
-export function PosterCard({ title, className = "" }: { title: Title; className?: string }) {
+/** A 16:9 picture: TMDB backdrop, frame grab, or a colored placeholder. */
+export function WideArt({ src, id, name, className = "", eager = false }: { src?: string; id: number; name: string; className?: string; eager?: boolean }) {
+  const [failed, setFailed] = useState(false);
+  if (src && !failed) {
+    return (
+      <img
+        src={src}
+        alt=""
+        loading={eager ? "eager" : "lazy"}
+        decoding="async"
+        onError={() => setFailed(true)}
+        className={`size-full object-cover ${className}`}
+      />
+    );
+  }
+  const h = placeholderHue(id);
   return (
-    <Link to={`/title/${title.id}`} className={`group block ${className}`} aria-label={title.name}>
-      <div className="relative aspect-[2/3] overflow-hidden rounded-md bg-zinc-800 ring-1 ring-white/5 motion-safe:transition group-hover:ring-2 group-hover:ring-zinc-300 group-focus-visible:ring-2 group-focus-visible:ring-red-500">
-        {title.poster_url ? (
-          <img src={title.poster_url} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
-        ) : (
-          <div className="flex size-full items-center justify-center p-3 text-center text-sm font-semibold text-zinc-300">{title.name}</div>
+    <div
+      className={`flex size-full items-center justify-center p-4 text-center ${className}`}
+      style={{ background: `linear-gradient(135deg, hsl(${h} 45% 28%), hsl(${(h + 40) % 360} 50% 12%))` }}
+    >
+      <span className="text-lg font-black tracking-tight text-white/90 sm:text-xl">{name}</span>
+    </div>
+  );
+}
+
+/** Landscape title tile, like Netflix's rows. */
+export function TitleCard({ title }: { title: Title }) {
+  const art = wideArt(title);
+  return (
+    <Link to={`/title/${title.id}`} className="group block focus-visible:outline-none" aria-label={title.name}>
+      <div className="relative aspect-video overflow-hidden rounded-md bg-zinc-900 shadow-lg shadow-black/40 motion-safe:transition-transform motion-safe:duration-200 group-hover:z-10 group-focus-visible:ring-2 group-focus-visible:ring-white motion-safe:group-hover:scale-[1.04]">
+        <WideArt src={art} id={title.id} name={title.name} />
+        {art && (
+          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-2.5 pt-8 pb-2">
+            <div className="truncate text-sm font-semibold text-white drop-shadow sm:text-base">{title.name}</div>
+          </div>
         )}
       </div>
-      <div className="mt-1.5 truncate text-xs text-zinc-400">
-        {title.name}
-        {title.year ? ` (${title.year})` : ""}
+      <div className="mt-1.5 flex gap-2 truncate px-0.5 text-xs text-zinc-400">
+        {title.year ? <span>{title.year}</span> : null}
+        {title.kind === "show" ? (
+          <span>
+            {title.episodes} episode{title.episodes === 1 ? "" : "s"}
+          </span>
+        ) : null}
+        {title.genres[0] ? <span className="truncate">{title.genres[0]}</span> : null}
       </div>
     </Link>
   );
 }
 
 export function ContinueCard({ item }: { item: ContinueItem }) {
-  const img = item.backdrop_url ?? item.poster_url;
+  const art = item.file_thumb_url ?? wideArt(item);
   return (
-    <Link to={`/watch/${item.file_id}`} className="group block" aria-label={`Continue ${item.label}`}>
-      <div className="relative aspect-video overflow-hidden rounded-md bg-zinc-800 ring-1 ring-white/5 group-hover:ring-2 group-hover:ring-zinc-300">
-        {img && <img src={img} alt="" loading="lazy" decoding="async" className="size-full object-cover" />}
-        <div className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 motion-safe:transition group-hover:opacity-100">
-          <PlayIcon className="size-12 text-white" />
+    <Link to={`/watch/${item.file_id}`} className="group block focus-visible:outline-none" aria-label={`Continue ${item.label}`}>
+      <div className="relative aspect-video overflow-hidden rounded-md bg-zinc-900 shadow-lg shadow-black/40 motion-safe:transition-transform motion-safe:duration-200 group-focus-visible:ring-2 group-focus-visible:ring-white motion-safe:group-hover:scale-[1.04]">
+        <WideArt src={art} id={item.id} name={item.name} />
+        <div className="absolute inset-0 flex items-center justify-center">
+          <span className="flex size-12 items-center justify-center rounded-full border-2 border-white/90 bg-black/50 opacity-90 motion-safe:transition group-hover:scale-110 group-hover:bg-black/70">
+            <PlayIcon className="ml-0.5 size-5 text-white" />
+          </span>
         </div>
         <div className="absolute inset-x-0 bottom-0">
           <ProgressBar value={fraction(item.position_s, item.duration_s)} />
         </div>
       </div>
-      <div className="mt-1.5 truncate text-xs text-zinc-300">{item.label}</div>
+      <div className="mt-1.5 truncate px-0.5 text-sm text-zinc-200">{item.label}</div>
     </Link>
   );
 }
 
-export function Row({ title, children }: { title: string; children: React.ReactNode }) {
+/** A titled horizontal row with arrow buttons on bigger screens. */
+export function Row({ title, children }: { title: string; children: ReactNode }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [atStart, setAtStart] = useState(true);
+  const [atEnd, setAtEnd] = useState(false);
+  const update = () => {
+    const el = scroller.current;
+    if (!el) return;
+    setAtStart(el.scrollLeft < 8);
+    setAtEnd(el.scrollLeft + el.clientWidth >= el.scrollWidth - 8);
+  };
+  const page = (dir: 1 | -1) => {
+    const el = scroller.current;
+    if (el) el.scrollBy({ left: dir * el.clientWidth * 0.85, behavior: "smooth" });
+  };
+  const arrow = "absolute top-0 bottom-7 z-20 hidden w-[var(--gutter)] items-center justify-center bg-black/50 text-white opacity-0 motion-safe:transition-opacity group-hover/row:opacity-100 hover:bg-black/70 focus-visible:opacity-100 md:flex";
   return (
-    <section className="mb-8">
-      <h2 className="mb-2 px-4 text-lg font-semibold text-zinc-100 sm:px-8">{title}</h2>
-      <div className="no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-px-4 px-4 pb-2 sm:scroll-px-8 sm:px-8">{children}</div>
+    <section className="group/row relative mb-8 sm:mb-10">
+      <h2 className="gutter mb-2 text-base font-bold text-zinc-100 sm:text-lg lg:text-xl">{title}</h2>
+      <div className="relative">
+        {!atStart && (
+          <button type="button" aria-label={`Scroll ${title} left`} onClick={() => page(-1)} className={`${arrow} left-0 rounded-r-md`}>
+            <Chevron dir="left" />
+          </button>
+        )}
+        <div
+          ref={scroller}
+          onScroll={update}
+          className="no-scrollbar flex snap-x snap-mandatory gap-[var(--tile-gap)] overflow-x-auto overscroll-x-contain scroll-pl-[var(--gutter)] py-2 pl-[var(--gutter)]"
+        >
+          {children}
+          <div aria-hidden className="w-[calc(var(--gutter)-var(--tile-gap))] flex-none" />
+        </div>
+        {!atEnd && (
+          <button type="button" aria-label={`Scroll ${title} right`} onClick={() => page(1)} className={`${arrow} right-0 rounded-l-md`}>
+            <Chevron dir="right" />
+          </button>
+        )}
+      </div>
     </section>
   );
 }
 
-export function PosterSkeletons({ count = 8 }: { count?: number }) {
+function Chevron({ dir }: { dir: "left" | "right" }) {
+  return (
+    <svg viewBox="0 0 24 24" className="size-8" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+      <path d={dir === "left" ? "M15 18l-6-6 6-6" : "M9 6l6 6-6 6"} />
+    </svg>
+  );
+}
+
+export function TileSkeletons({ count = 6 }: { count?: number }) {
   return (
     <>
       {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="aspect-[2/3] w-32 shrink-0 animate-pulse rounded-md bg-zinc-800 sm:w-40" />
+        <div key={i} className="tile">
+          <div className="aspect-video animate-pulse rounded-md bg-zinc-800/80" />
+          <div className="mt-2 h-3 w-1/2 animate-pulse rounded bg-zinc-800/80" />
+        </div>
       ))}
     </>
   );
