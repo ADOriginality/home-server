@@ -237,3 +237,33 @@ Checks:
       to Tailscale, at the "Admin (tailnet)" address).
 - [ ] Unplug the drive, plug it into another PC, start DriveFlix: the same
       public address comes back without a new key.
+
+## Phase 6: Downloads and the home screen app
+
+Scope change (Anthony, Nov 16): rips are converted to MP4 with HandBrake
+before they go in `Media\`, so converting on the fly (R14) and the built in
+rip converter (R17) are dropped. If an MKV and its MP4 sit side by side,
+DriveFlix always plays the MP4; you can also move the MKVs to `Rips\`.
+
+HandBrake settings that play everywhere: Format **MP4**, tick **Web
+Optimized**, Video encoder **H.264 (x264)** (not H.265), Audio **AAC**
+stereo as the first track. Presets "Fast 480p30" or "HQ 480p30 Surround"
+are good starting points for DVDs.
+
+Checked automatically in the cloud: download links are signed and expire
+after 6 hours, a stream link does not work as a download link, the family
+account's download switch is enforced, interrupted downloads resume (HTTP
+range), file names come out as "Show S1 E2 Name.mp4", the manifest and
+service worker are served correctly.
+
+Checks:
+- [ ] iPhone (over the remote address): open a movie, tap **Download**,
+      allow the download. Open the Files app, Downloads: the MP4 is there.
+      Turn on airplane mode and play it. (Phase 6 gate)
+- [ ] Android: in Chrome, menu, **Add to Home screen** (or Install app).
+      Open DriveFlix from the home screen, tap **Save in app** on an
+      episode, wait for 100%, turn on airplane mode, open DriveFlix:
+      Downloads shows it and **Play** works.
+- [ ] Android or PC: **Download** saves an MP4 to the Downloads folder.
+- [ ] Turn off downloads for the family account (Admin, Accounts): the
+      Download buttons disappear for them.

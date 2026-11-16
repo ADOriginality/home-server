@@ -88,13 +88,3 @@ export function AboutPage() {
     </Page>
   );
 }
-
-export function DownloadsPage() {
-  return (
-    <Page title="Downloads">
-      <Card title="Watching without internet">
-        <p className="text-zinc-400">Downloading movies and episodes for offline viewing is coming in a later update.</p>
-      </Card>
-    </Page>
-  );
-}

@@ -75,12 +75,14 @@ func Router(d Deps) http.Handler {
 			r.Get("/media/{id}/playback", d.playback)
 			r.Get("/subs/{id}/{track}", d.subtitles)
 			r.Put("/progress/{id}", d.saveProgress)
+			r.Get("/media/{id}/download-link", d.downloadLink)
 		}
 	})
 	if d.Library != nil && d.Signer != nil {
 		// Signed URL instead of the session: works in <video> on every
 		// browser and expires, so a copied link stops working.
 		r.Get("/stream/{id}", d.streamFile)
+		r.Get("/download/{id}", d.download)
 	}
 
 	r.Route("/admin", func(r chi.Router) {

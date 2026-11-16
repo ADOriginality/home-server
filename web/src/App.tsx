@@ -4,11 +4,14 @@ import { fetchStatus, logout, type AuthStatus, type User } from "./auth";
 import { LoginScreen, SetupScreen } from "./AuthScreens";
 import { BrowsePage, SearchPage } from "./pages/BrowsePage";
 import HomePage from "./pages/HomePage";
-import { AboutPage, AccountPage, AdminPage, DownloadsPage } from "./pages/MiscPages";
+import DownloadsPage from "./pages/DownloadsPage";
+import { AboutPage, AccountPage, AdminPage } from "./pages/MiscPages";
 import PlayerPage from "./pages/PlayerPage";
 import TitlePage from "./pages/TitlePage";
 import { matchPath, useLocation } from "./router";
+import { listSaved } from "./offline";
 import Shell from "./Shell";
+import { UserContext } from "./userContext";
 
 export default function App() {
   const [status, setStatus] = useState<AuthStatus | null>(null);
@@ -28,11 +31,26 @@ export default function App() {
     return onSignedOut(refresh);
   }, [refresh]);
 
-  if (error) return <main className="p-8 text-red-400">Could not reach DriveFlix: {error}</main>;
+  if (error) {
+    // Offline (or the PC is off): saved videos still play.
+    if (listSaved().length > 0 || location.pathname === "/downloads") {
+      return (
+        <main className="min-h-dvh text-zinc-100">
+          <p className="bg-amber-950/60 p-3 text-center text-sm text-amber-200">You are offline. Showing videos saved on this device.</p>
+          <DownloadsPage />
+        </main>
+      );
+    }
+    return <main className="p-8 text-red-400">Could not reach DriveFlix: {error}</main>;
+  }
   if (!status) return <main className="min-h-dvh" />;
   if (status.setup_needed) return <SetupScreen allowedHere={status.setup_allowed_here} onDone={refresh} />;
   if (!status.user) return <LoginScreen onSignedIn={refresh} pausedUntil={status.login_paused_until} />;
-  return <Routes user={status.user} onSignOut={() => void logout().finally(refresh)} />;
+  return (
+    <UserContext.Provider value={status.user}>
+      <Routes user={status.user} onSignOut={() => void logout().finally(refresh)} />
+    </UserContext.Provider>
+  );
 }
 
 function Routes({ user, onSignOut }: { user: User; onSignOut: () => void }) {

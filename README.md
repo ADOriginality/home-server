@@ -17,6 +17,10 @@ collection is browsable and playable in a browser.
   lenient Jellyfin-style filename parser, ffprobe details, rename detection,
   scheduled rescans, and a library summary on the status page.
 
+Scope change: media is converted to MP4 (H.264/AAC) with HandBrake before
+it goes on the drive, so on-the-fly transcoding (R14) and the built in rip
+converter (R17) are not part of v1. See docs/VERIFY_AT_HOME.md, Phase 6.
+
 ## Development (no Windows needed)
 
 Requires Go (the version in `go.mod` downloads automatically) and Node 22.
