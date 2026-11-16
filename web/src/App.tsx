@@ -69,7 +69,7 @@ function Routes({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   else if (path === "/account") page = <AccountPage me={user} onSignOut={onSignOut} />;
   else if (path === "/about") page = <AboutPage />;
   else if (path === "/downloads") page = <DownloadsPage />;
-  else page = <p className="p-8 text-zinc-400">Page not found.</p>;
+  else page = <p className="gutter pt-24 text-zinc-400">Page not found.</p>;
 
   return (
     <Shell user={user} onSignOut={onSignOut}>

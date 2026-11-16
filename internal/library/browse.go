@@ -106,6 +106,7 @@ type PlayFile struct {
 	Audio       json.RawMessage `json:"audio"`
 	Subtitles   []SubtitleTrack `json:"-"`
 	BackdropURL string          `json:"backdrop_url,omitempty"`
+	ThumbURL    string          `json:"thumb_url,omitempty"`
 	Size        int64           `json:"size"`
 }
 
@@ -127,18 +128,21 @@ func (p PlayFile) Label() string {
 // GetPlayFile loads a media file for playback or download.
 func (s *Scanner) GetPlayFile(ctx context.Context, fileID int64) (PlayFile, error) {
 	var p PlayFile
-	var audio, subs, backdrop, fetched string
+	var audio, subs, backdrop, fetched, thumb string
+	var mtime int64
 	err := s.DB.QueryRowContext(ctx, `
 		SELECT m.id, m.rel_path, COALESCE(m.title_id, 0), COALESCE(t.kind, ''), COALESCE(t.name, ''),
 			COALESCE(se.season_number, 0), COALESCE(e.episode_number, 0), COALESCE(e.name, ''), m.part,
 			COALESCE(m.duration_s, 0), COALESCE(m.video_codec, ''), m.audio_codecs, m.subtitle_tracks,
-			COALESCE(t.backdrop_path, ''), COALESCE(t.metadata_fetched_at, ''), m.size
+			COALESCE(t.backdrop_path, ''), COALESCE(t.metadata_fetched_at, ''), m.size,
+			COALESCE(m.thumb_path, ''), m.mtime
 		FROM media_files m
 		LEFT JOIN titles t ON t.id = m.title_id
 		LEFT JOIN episodes e ON e.id = m.episode_id
 		LEFT JOIN seasons se ON se.id = e.season_id
 		WHERE m.id = ?`, fileID).Scan(&p.ID, &p.RelPath, &p.TitleID, &p.Kind, &p.TitleName, &p.Season, &p.Episode,
-		&p.EpisodeName, &p.Part, &p.DurationS, &p.VideoCodec, &audio, &subs, &backdrop, &fetched, &p.Size)
+		&p.EpisodeName, &p.Part, &p.DurationS, &p.VideoCodec, &audio, &subs, &backdrop, &fetched, &p.Size,
+		&thumb, &mtime)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrNotFound
 	}
@@ -154,6 +158,9 @@ func (s *Scanner) GetPlayFile(ctx context.Context, fileID int64) (PlayFile, erro
 	_ = json.Unmarshal([]byte(subs), &p.Subtitles)
 	if backdrop != "" {
 		p.BackdropURL = fmt.Sprintf("/api/v1/images/backdrop/%d?v=%s", p.TitleID, imageVersion(fetched))
+	}
+	if thumb != "" {
+		p.ThumbURL = fmt.Sprintf("/api/v1/images/thumb/%d?v=%d", p.ID, mtime)
 	}
 	return p, nil
 }
@@ -317,10 +324,11 @@ func (s *Scanner) nextUp(ctx context.Context, ids []int64, prog map[int64]FilePr
 // ContinueItem is one card in the Continue Watching row.
 type ContinueItem struct {
 	TitleListItem
-	FileID    int64   `json:"file_id"`
-	Label     string  `json:"label"`
-	PositionS float64 `json:"position_s"`
-	DurationS float64 `json:"duration_s"`
+	FileThumbURL string  `json:"file_thumb_url,omitempty"`
+	FileID       int64   `json:"file_id"`
+	Label        string  `json:"label"`
+	PositionS    float64 `json:"position_s"`
+	DurationS    float64 `json:"duration_s"`
 }
 
 // ContinueWatching lists titles a user is partway through, newest first.
@@ -369,7 +377,7 @@ func (s *Scanner) ContinueWatching(ctx context.Context, userID int64, limit int)
 			continue
 		}
 		pf, _ := s.GetPlayFile(ctx, target.FileID)
-		out = append(out, ContinueItem{TitleListItem: t, FileID: target.FileID, Label: pf.Label(),
+		out = append(out, ContinueItem{TitleListItem: t, FileThumbURL: pf.ThumbURL, FileID: target.FileID, Label: pf.Label(),
 			PositionS: target.PositionS, DurationS: pf.DurationS})
 	}
 	return out, nil

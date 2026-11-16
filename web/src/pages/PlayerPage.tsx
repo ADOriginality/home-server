@@ -205,6 +205,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
       <video
         ref={video}
         className="size-full"
+        poster={pb.file.thumb_url ?? pb.file.backdrop_url}
         playsInline
         autoPlay={!askResume}
         preload="auto"

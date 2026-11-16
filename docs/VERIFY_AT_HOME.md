@@ -324,3 +324,20 @@ Checks:
 - [ ] 6 wrong passwords lock the account; the lock expires; the log shows it
 - [ ] Yank the drive mid stream, replug, restart: database OK, progress kept
 - [ ] TMDB attribution on the About page
+
+## Look and feel update (Nov 16)
+
+DriveFlix now grabs a picture from each video (about 20% in, skipping
+black frames) and uses it for tiles, episode rows and the big banner when
+TMDB has no artwork. Tiles are landscape like Netflix, with 2 per row on
+phones up to 6 on wide screens; the page never scrolls sideways.
+
+Checks:
+- [ ] After updating, give it a minute after the first scan: every tile
+      shows a picture from the video (Admin, Show log says "thumbnails
+      made").
+- [ ] Phone (portrait and landscape), tablet and a wide PC monitor: no
+      sideways scrolling of the page, no odd borders at the edges, rows
+      swipe sideways on touch and show arrow buttons on hover with a mouse.
+- [ ] Title pages show the picture across the top and a picture for each
+      episode.

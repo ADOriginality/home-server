@@ -556,7 +556,7 @@ func upsertFile(ctx context.Context, tx *sql.Tx, f *foundFile, l fileLink, po pr
 			audio_codecs = excluded.audio_codecs, width = excluded.width, height = excluded.height,
 			bitrate = excluded.bitrate, subtitle_tracks = excluded.subtitle_tracks,
 			probe_json = excluded.probe_json, probe_error = excluded.probe_error,
-			updated_at = excluded.updated_at`,
+			thumb_path = NULL, updated_at = excluded.updated_at`,
 		l.titleID, l.episodeID, f.rel, f.size, f.mtime, l.part, l.extra, parseErr,
 		duration, vcodec, audio, width, height, bitrate, subs, probeJSON, probeErr, now, now)
 	return err

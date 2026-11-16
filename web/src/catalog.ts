@@ -10,6 +10,7 @@ export interface Title {
   genres: string[];
   poster_url?: string;
   backdrop_url?: string;
+  thumb_url?: string;
   episodes: number;
   seasons: number;
   added_at: string;
@@ -32,6 +33,7 @@ export interface MediaFile {
   width?: number;
   height?: number;
   progress?: Progress;
+  thumb_url?: string;
 }
 
 export interface Episode {
@@ -61,6 +63,7 @@ export interface TitleDetail extends Omit<Title, "seasons"> {
 }
 
 export interface ContinueItem extends Title {
+  file_thumb_url?: string;
   file_id: number;
   label: string;
   position_s: number;
@@ -88,7 +91,7 @@ export interface Subtitle {
 }
 
 export interface Playback {
-  file: { id: number; title_id: number; kind: string; title_name: string; duration_s: number; backdrop_url?: string; size: number };
+  file: { id: number; title_id: number; kind: string; title_name: string; duration_s: number; backdrop_url?: string; thumb_url?: string; size: number };
   label: string;
   mode: "direct" | "remux" | "transcode";
   reason: string;
@@ -143,4 +146,14 @@ export function saveProgress(fileId: number, position_s: number, duration_s: num
     }).then(() => undefined);
   }
   return request<{ completed: boolean }>("PUT", `/api/v1/progress/${fileId}`, { position_s, duration_s });
+}
+
+/** The best wide picture for a title: TMDB backdrop, else a frame grab. */
+export function wideArt(t: { backdrop_url?: string; thumb_url?: string }): string | undefined {
+  return t.backdrop_url ?? t.thumb_url;
+}
+
+/** A stable color for titles with no picture at all. */
+export function placeholderHue(id: number): number {
+  return (id * 47) % 360;
 }
