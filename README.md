@@ -28,7 +28,8 @@ collection is browsable and playable in a browser.
   "Save in app" offline library, installable home screen app.
 - Phase 7 (polish): nightly database backups with automatic recovery,
   Safe to unplug, admin dashboard (drive space, watching now, log), browser
-  opens on start. Tray icon pending approval of a new dependency.
+  opens on start, tray icon (fyne.io/systray) with Open, remote address,
+  Safe to unplug and Quit.
 
 Scope change: media is converted to MP4 (H.264/AAC) with HandBrake before
 it goes on the drive, so on-the-fly transcoding (R14) and the built in rip

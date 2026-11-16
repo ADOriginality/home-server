@@ -3,6 +3,7 @@ module github.com/adoriginality/home-server
 go 1.27.4
 
 require (
+	fyne.io/systray v1.12.2
 	github.com/go-chi/chi/v5 v5.5.0
 	golang.org/x/crypto v0.59.0
 	golang.org/x/sys v0.50.0

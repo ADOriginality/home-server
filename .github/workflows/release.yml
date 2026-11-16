@@ -120,7 +120,7 @@ jobs:
             try {
               $exe = "$($letter):\DriveFlix\DriveFlix.exe"
               $sw = [Diagnostics.Stopwatch]::StartNew()
-              $p = Start-Process -FilePath $exe -ArgumentList '--no-browser' -PassThru -NoNewWindow `
+              $p = Start-Process -FilePath $exe -ArgumentList '--no-browser','--no-tray' -PassThru -NoNewWindow `
                 -RedirectStandardOutput "$env:RUNNER_TEMP\out-$letter.log" `
                 -RedirectStandardError "$env:RUNNER_TEMP\err-$letter.log"
               $health = $null

@@ -15,8 +15,12 @@ Starting it
 
 Stopping and unplugging
 -----------------------
-Before unplugging the drive, open Admin in DriveFlix and press
-"Safe to unplug" (or close the DriveFlix window). This saves everything.
+DriveFlix runs in the background with a red play icon next to the clock
+(click the ^ arrow if you do not see it). Right click it for Open DriveFlix,
+the remote address, Safe to unplug and Quit.
+
+Before unplugging the drive, choose "Safe to unplug" from that icon (or
+from Admin in DriveFlix). This saves everything.
 If the drive is ever pulled out while DriveFlix runs, it restores its
 database from the nightly backup in data\backups the next time it starts.
 

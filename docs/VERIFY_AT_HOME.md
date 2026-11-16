@@ -278,17 +278,21 @@ replaced with the newest good backup; **Safe to unplug** stops everything,
 closes the database cleanly and exits; the admin dashboard shows drive
 space, last backup and who is watching; the log is viewable from Admin.
 
-Not done yet, waiting on Anthony: a tray icon (Start/Stop/Open next to the
-clock). It needs a new library (fyne.io/systray); CLAUDE.md says to ask
-before adding one. Until then the DriveFlix console window stays open while
-it runs, and closing it stops DriveFlix safely.
+Tray icon (added with Anthony's OK): DriveFlix now runs without a console
+window and shows a red play icon next to the clock with Open DriveFlix,
+the remote address, Safe to unplug and Quit.
 
 Checks:
-- [ ] Double click `DriveFlix.exe`: your browser opens DriveFlix by itself.
+- [ ] Double click `DriveFlix.exe`: no black window appears, your browser
+      opens DriveFlix by itself, and the red play icon shows next to the
+      clock (under the ^ arrow if hidden).
+- [ ] Right click the icon: **Open DriveFlix** opens the browser; with
+      remote access on, the remote address is listed and opens it.
+- [ ] **Quit** from the icon stops DriveFlix (the page stops loading).
 - [ ] Admin, **Server status**: drive space looks right for your 952 GB
       drive, and "Last backup" shows a time a minute after starting.
-- [ ] Press **Safe to unplug**: a message says it is safe, the console
-      window closes. Unplug, replug, start again: everything is there.
+- [ ] Choose **Safe to unplug** (tray icon or Admin page): a message says
+      it is safe and the icon disappears. Unplug, replug, start again: everything is there.
 - [ ] The yank test: while a video plays, pull the drive out. Plug it back
       in and start DriveFlix. It starts normally (if the database was
       damaged, Admin shows a yellow note that it was restored from a

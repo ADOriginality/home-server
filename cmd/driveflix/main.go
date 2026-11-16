@@ -15,8 +15,10 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -27,6 +29,7 @@ import (
 	"github.com/adoriginality/home-server/internal/library"
 	"github.com/adoriginality/home-server/internal/logging"
 	"github.com/adoriginality/home-server/internal/metadata"
+	"github.com/adoriginality/home-server/internal/remote"
 	"github.com/adoriginality/home-server/internal/server"
 	"github.com/adoriginality/home-server/web"
 )
@@ -34,11 +37,45 @@ import (
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
-// stopRequests receives "quit" or "unplug" from the admin page.
+// stopRequests receives "quit" or "unplug" from the admin page or tray.
 var stopRequests = make(chan string, 1)
 
+func requestStop(reason string) {
+	select {
+	case stopRequests <- reason:
+	default:
+	}
+}
+
+// trayInfo is what the tray menu needs from the running server.
+type trayInfo struct {
+	localURL string
+	remote   func() remote.Status
+}
+
+var trayState atomic.Pointer[trayInfo]
+
 func main() {
-	reason, err := run(os.Args[1:], os.Stdout)
+	args := os.Args[1:]
+	serve := func() (string, error) {
+		var console io.Writer
+		if hasConsole() {
+			console = os.Stdout
+		}
+		return run(args, console)
+	}
+	var (
+		reason string
+		err    error
+		used   bool
+	)
+	if !slices.Contains(args, "--no-tray") && !slices.Contains(args, "-no-tray") &&
+		!slices.Contains(args, "--version") && !slices.Contains(args, "-version") {
+		reason, err, used = runWithTray(serve)
+	}
+	if !used {
+		reason, err = serve()
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "DriveFlix could not start:", err)
 		showMessage("DriveFlix could not start", err.Error(), true)
@@ -55,6 +92,7 @@ func run(args []string, console io.Writer) (stopReason string, err error) {
 	portFlag := fs.Int("port", 0, "override server.port from the config file")
 	showVersion := fs.Bool("version", false, "print version and exit")
 	noBrowser := fs.Bool("no-browser", false, "do not open the browser at startup")
+	fs.Bool("no-tray", false, "run without the Windows tray icon")
 	if err := fs.Parse(args); err != nil {
 		return "", err
 	}
@@ -195,12 +233,7 @@ func run(args []string, console io.Writer) (stopReason string, err error) {
 			Library: scanner, Metadata: meta, AppCtx: appCtx,
 			Auth: authSvc, Signer: auth.NewSigner(mediaKey), Remote: rc,
 			RecoveredFrom: recoveredFrom,
-			Shutdown: func(reason string) {
-				select {
-				case stopRequests <- reason:
-				default:
-				}
-			},
+			Shutdown:      requestStop,
 		},
 		UI: web.Dist(),
 	})
@@ -231,6 +264,7 @@ func run(args []string, console io.Writer) (stopReason string, err error) {
 	// Remote access (Tailscale Funnel), if turned on.
 	rc.handler = handler
 	rc.start()
+	trayState.Store(&trayInfo{localURL: fmt.Sprintf("http://127.0.0.1:%d/", cfg.Server.Port), remote: rc.Status})
 
 	// Scan in the background so startup stays fast on big libraries.
 	scanner.RunScheduled(appCtx, time.Duration(cfg.Library.RescanMinutes)*time.Minute)

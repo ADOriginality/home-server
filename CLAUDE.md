@@ -6,14 +6,17 @@ embedded Tailscale node, and lets 2 users download MP4s for offline viewing.
 Full spec: docs/LAUNCH.md. Read it before starting any phase.
 
 ## Stack
-- Go 1.26+ (pinned in go.mod), chi, CGO_ENABLED=0, target windows/amd64 (also builds on linux for tests)
+- Go 1.27+ (pinned in go.mod), chi, CGO_ENABLED=0, target windows/amd64 (also builds on linux for tests)
 - SQLite via modernc.org/sqlite, WAL mode, numbered SQL migrations embedded
 - YAML config via gopkg.in/yaml.v3; logging via stdlib log/slog
 - Web: React + Vite + TypeScript + Tailwind in /web, built output embedded with go:embed
-- Player: native <video> + hls.js
+- Player: native <video> (direct play of MP4)
 - ffmpeg/ffprobe called as external processes from ./bin relative to the EXE
 - Remote: tailscale.com/tsnet, ListenFunnel for the public player (no app for viewers), admin on tailnet/localhost only, state dir ./data/tailscale
 - Auth: argon2id (m=19456 KiB, t=2, p=1), session cookies, signed media URLs
+- Tray: fyne.io/systray (Windows only; EXE built with -H windowsgui)
+- Scope: media is converted to MP4 (H.264/AAC) with HandBrake before it goes
+  on the drive; no live transcoding (R14) or built in rip converter (R17)
 
 ## Layout
 /cmd/driveflix      main package
