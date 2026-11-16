@@ -48,6 +48,10 @@ export default function App() {
       </section>
 
       <LibraryPanel />
+
+      <footer className="max-w-2xl text-center text-xs text-zinc-500">
+        This product uses the TMDB API but is not endorsed or certified by TMDB.
+      </footer>
     </main>
   );
 }

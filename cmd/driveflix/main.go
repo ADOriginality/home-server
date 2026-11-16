@@ -22,6 +22,7 @@ import (
 	"github.com/adoriginality/home-server/internal/db"
 	"github.com/adoriginality/home-server/internal/library"
 	"github.com/adoriginality/home-server/internal/logging"
+	"github.com/adoriginality/home-server/internal/metadata"
 	"github.com/adoriginality/home-server/internal/server"
 	"github.com/adoriginality/home-server/web"
 )
@@ -133,6 +134,19 @@ func run(args []string, console io.Writer) error {
 		Log:         log,
 		Concurrency: 2,
 	}
+	meta := &metadata.Worker{DB: database, Paths: paths, Client: metadata.NewClient(cfg.TMDB.APIKey), Log: log}
+	if meta.Enabled() {
+		// Fetch posters and descriptions after every scan (only new or
+		// stale titles are looked up).
+		scanner.AfterScan = func(ctx context.Context) {
+			if _, err := meta.StartJob(ctx); err != nil && !errors.Is(err, metadata.ErrBusy) {
+				log.Warn("could not start metadata update", "err", err)
+			}
+		}
+	} else {
+		log.Info("no TMDB API key in config; posters and descriptions are off")
+	}
+	defer meta.Wait()
 	if err := scanner.MarkInterrupted(ctx); err != nil {
 		log.Warn("could not tidy old jobs", "err", err)
 	}
@@ -144,7 +158,7 @@ func run(args []string, console io.Writer) error {
 		Log: log,
 		API: api.Deps{
 			Version: version, Started: started, DB: database, Paths: paths,
-			Library: scanner, AppCtx: appCtx,
+			Library: scanner, Metadata: meta, AppCtx: appCtx,
 		},
 		UI: web.Dist(),
 	})

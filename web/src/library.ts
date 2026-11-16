@@ -33,6 +33,9 @@ export interface LibrarySummary {
   problems: FileNote[];
   scanning: boolean;
   last_scan: Job | null;
+  needs_match: TitleItem[];
+  tmdb_configured: boolean;
+  metadata_running: boolean;
 }
 
 export interface TitleItem {
@@ -42,6 +45,17 @@ export interface TitleItem {
   year?: number;
   episodes: number;
   seasons: number;
+  poster_url?: string;
+  overview?: string;
+  metadata_status: "pending" | "matched" | "unmatched" | "error";
+  metadata_error?: string;
+}
+
+export interface TMDBResult {
+  id: number;
+  name: string;
+  year?: number;
+  overview?: string;
 }
 
 async function getJSON<T>(url: string): Promise<T> {
@@ -63,6 +77,26 @@ export const fetchSummary = () => getJSON<LibrarySummary>("/api/v1/library/summa
 
 export const fetchTitles = () =>
   getJSON<{ titles: TitleItem[] }>("/api/v1/titles").then((r) => r.titles);
+
+async function postJSON(url: string, body?: unknown): Promise<Response> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "X-Requested-With": "DriveFlix", "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!res.ok && res.status !== 409) throw new Error(await errorText(res));
+  return res;
+}
+
+export async function searchTMDB(kind: string, q: string, year?: number): Promise<TMDBResult[]> {
+  const params = new URLSearchParams({ kind, q });
+  if (year) params.set("year", String(year));
+  const r = await getJSON<{ results: TMDBResult[] }>(`/api/v1/admin/metadata/search?${params}`);
+  return r.results;
+}
+
+export const fixMatch = (titleId: number, tmdbId: number) =>
+  postJSON(`/api/v1/admin/titles/${titleId}/match`, { tmdb_id: tmdbId }).then(() => undefined);
 
 export async function startScan(): Promise<void> {
   const res = await fetch("/api/v1/admin/scan", {

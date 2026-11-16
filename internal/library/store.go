@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"hash/fnv"
+	"strconv"
 )
 
 // Summary is what the status page shows about the library.
@@ -15,8 +18,13 @@ type Summary struct {
 	Files    int            `json:"files"`
 	Unplaced []UnplacedFile `json:"unplaced"`
 	Problems []UnplacedFile `json:"problems"`
-	Scanning bool           `json:"scanning"`
-	LastScan *Job           `json:"last_scan"`
+	// NeedsMatch lists titles TMDB could not match (or that failed).
+	NeedsMatch []TitleListItem `json:"needs_match"`
+	Scanning   bool            `json:"scanning"`
+	// Filled in by the API layer.
+	TMDBConfigured  bool `json:"tmdb_configured"`
+	MetadataRunning bool `json:"metadata_running"`
+	LastScan        *Job `json:"last_scan"`
 }
 
 // UnplacedFile is a file the scanner could not sort or could not read.
@@ -50,6 +58,21 @@ func (s *Scanner) Summary(ctx context.Context) (Summary, error) {
 		WHERE probe_error IS NOT NULL ORDER BY rel_path LIMIT 200`); err != nil {
 		return sum, err
 	}
+	sum.NeedsMatch = []TitleListItem{}
+	nrows, err := s.DB.QueryContext(ctx, `SELECT `+titleCols+` FROM titles t
+		WHERE t.metadata_status IN ('unmatched', 'error') ORDER BY t.sort_name LIMIT 200`)
+	if err != nil {
+		return sum, err
+	}
+	for nrows.Next() {
+		t, err := scanTitle(nrows)
+		if err != nil {
+			nrows.Close()
+			return sum, err
+		}
+		sum.NeedsMatch = append(sum.NeedsMatch, t)
+	}
+	nrows.Close()
 	if recent, err := s.RecentJobs(ctx, 20); err == nil {
 		for i := range recent {
 			if recent[i].Type == "scan" {
@@ -80,20 +103,62 @@ func (s *Scanner) fileList(ctx context.Context, q string) ([]UnplacedFile, error
 
 // TitleListItem is one row of the browse list.
 type TitleListItem struct {
-	ID       int64  `json:"id"`
-	Kind     string `json:"kind"`
-	Name     string `json:"name"`
-	Year     int    `json:"year,omitempty"`
-	TMDBID   int    `json:"tmdb_id,omitempty"`
-	Episodes int    `json:"episodes"`
-	Seasons  int    `json:"seasons"`
-	AddedAt  string `json:"added_at"`
+	ID             int64    `json:"id"`
+	Kind           string   `json:"kind"`
+	Name           string   `json:"name"`
+	Year           int      `json:"year,omitempty"`
+	TMDBID         int      `json:"tmdb_id,omitempty"`
+	Episodes       int      `json:"episodes"`
+	Seasons        int      `json:"seasons"`
+	AddedAt        string   `json:"added_at"`
+	Overview       string   `json:"overview,omitempty"`
+	Rating         float64  `json:"rating,omitempty"`
+	Genres         []string `json:"genres"`
+	PosterURL      string   `json:"poster_url,omitempty"`
+	BackdropURL    string   `json:"backdrop_url,omitempty"`
+	MetadataStatus string   `json:"metadata_status"`
+	MetadataError  string   `json:"metadata_error,omitempty"`
+}
+
+// titleCols are the columns scanned by scanTitle, for a titles table aliased t.
+const titleCols = `t.id, t.kind, t.name, COALESCE(t.year, 0), COALESCE(t.tmdb_id, 0), t.added_at,
+	COALESCE(t.overview, ''), COALESCE(t.rating, 0), t.genres, COALESCE(t.poster_path, ''),
+	COALESCE(t.backdrop_path, ''), t.metadata_status, COALESCE(t.metadata_error, ''),
+	COALESCE(t.metadata_fetched_at, '')`
+
+type rowScanner interface{ Scan(dest ...any) error }
+
+func scanTitle(r rowScanner, extra ...any) (TitleListItem, error) {
+	var t TitleListItem
+	var genres, poster, backdrop, fetched string
+	dest := append([]any{&t.ID, &t.Kind, &t.Name, &t.Year, &t.TMDBID, &t.AddedAt, &t.Overview, &t.Rating,
+		&genres, &poster, &backdrop, &t.MetadataStatus, &t.MetadataError, &fetched}, extra...)
+	if err := r.Scan(dest...); err != nil {
+		return t, err
+	}
+	t.Genres = []string{}
+	_ = json.Unmarshal([]byte(genres), &t.Genres)
+	v := imageVersion(fetched)
+	if poster != "" {
+		t.PosterURL = fmt.Sprintf("/api/v1/images/poster/%d?v=%s", t.ID, v)
+	}
+	if backdrop != "" {
+		t.BackdropURL = fmt.Sprintf("/api/v1/images/backdrop/%d?v=%s", t.ID, v)
+	}
+	return t, nil
+}
+
+// imageVersion turns a timestamp into a short cache busting token.
+func imageVersion(ts string) string {
+	h := fnv.New32a()
+	h.Write([]byte(ts))
+	return strconv.FormatUint(uint64(h.Sum32()), 36)
 }
 
 // ListTitles returns titles A to Z, optionally filtered by kind.
 func (s *Scanner) ListTitles(ctx context.Context, kind string) ([]TitleListItem, error) {
 	rows, err := s.DB.QueryContext(ctx, `
-		SELECT t.id, t.kind, t.name, COALESCE(t.year, 0), COALESCE(t.tmdb_id, 0), t.added_at,
+		SELECT `+titleCols+`,
 			(SELECT COUNT(*) FROM episodes e JOIN seasons se ON se.id = e.season_id WHERE se.title_id = t.id),
 			(SELECT COUNT(*) FROM seasons se WHERE se.title_id = t.id)
 		FROM titles t
@@ -105,10 +170,12 @@ func (s *Scanner) ListTitles(ctx context.Context, kind string) ([]TitleListItem,
 	defer rows.Close()
 	out := []TitleListItem{}
 	for rows.Next() {
-		var t TitleListItem
-		if err := rows.Scan(&t.ID, &t.Kind, &t.Name, &t.Year, &t.TMDBID, &t.AddedAt, &t.Episodes, &t.Seasons); err != nil {
+		var eps, seasons int
+		t, err := scanTitle(rows, &eps, &seasons)
+		if err != nil {
 			return nil, err
 		}
+		t.Episodes, t.Seasons = eps, seasons
 		out = append(out, t)
 	}
 	return out, rows.Err()
@@ -136,6 +203,9 @@ type EpisodeDetail struct {
 	Number    int         `json:"number"`
 	NumberEnd int         `json:"number_end"`
 	Name      string      `json:"name,omitempty"`
+	Overview  string      `json:"overview,omitempty"`
+	AirDate   string      `json:"air_date,omitempty"`
+	StillURL  string      `json:"still_url,omitempty"`
 	Files     []MediaFile `json:"files"`
 }
 
@@ -147,8 +217,11 @@ type SeasonDetail struct {
 // TitleDetail is a title with its seasons, episodes and files.
 type TitleDetail struct {
 	TitleListItem
-	Files   []MediaFile    `json:"files"` // movie files and extras
-	Seasons []SeasonDetail `json:"seasons"`
+	Tagline    string          `json:"tagline,omitempty"`
+	RuntimeMin int             `json:"runtime_min,omitempty"`
+	Cast       json.RawMessage `json:"cast"`
+	Files      []MediaFile     `json:"files"` // movie files and extras
+	Seasons    []SeasonDetail  `json:"seasons"`
 }
 
 // ErrNotFound is returned for unknown ids.
@@ -171,10 +244,12 @@ func scanFile(rows *sql.Rows) (MediaFile, int64, error) {
 // GetTitle returns one title with everything under it.
 func (s *Scanner) GetTitle(ctx context.Context, id int64) (TitleDetail, error) {
 	var d TitleDetail
-	err := s.DB.QueryRowContext(ctx, `
-		SELECT t.id, t.kind, t.name, COALESCE(t.year, 0), COALESCE(t.tmdb_id, 0), t.added_at
-		FROM titles t WHERE t.id = ?`, id).
-		Scan(&d.ID, &d.Kind, &d.Name, &d.Year, &d.TMDBID, &d.AddedAt)
+	var cast string
+	item, err := scanTitle(s.DB.QueryRowContext(ctx, `
+		SELECT `+titleCols+`, COALESCE(t.tagline, ''), COALESCE(t.runtime_min, 0), t.cast_json
+		FROM titles t WHERE t.id = ?`, id), &d.Tagline, &d.RuntimeMin, &cast)
+	d.TitleListItem = item
+	d.Cast = json.RawMessage(cast)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, ErrNotFound
 	}
@@ -204,7 +279,8 @@ func (s *Scanner) GetTitle(ctx context.Context, id int64) (TitleDetail, error) {
 	rows.Close()
 
 	erows, err := s.DB.QueryContext(ctx, `
-		SELECT se.season_number, e.id, e.episode_number, e.episode_end, COALESCE(e.name, '')
+		SELECT se.season_number, e.id, e.episode_number, e.episode_end, COALESCE(e.name, ''),
+			COALESCE(e.overview, ''), COALESCE(e.air_date, ''), COALESCE(e.still_path, '')
 		FROM seasons se JOIN episodes e ON e.season_id = se.id
 		WHERE se.title_id = ? ORDER BY se.season_number, e.episode_number`, id)
 	if err != nil {
@@ -214,8 +290,12 @@ func (s *Scanner) GetTitle(ctx context.Context, id int64) (TitleDetail, error) {
 	for erows.Next() {
 		var sn int
 		var e EpisodeDetail
-		if err := erows.Scan(&sn, &e.ID, &e.Number, &e.NumberEnd, &e.Name); err != nil {
+		var still string
+		if err := erows.Scan(&sn, &e.ID, &e.Number, &e.NumberEnd, &e.Name, &e.Overview, &e.AirDate, &still); err != nil {
 			return d, err
+		}
+		if still != "" {
+			e.StillURL = fmt.Sprintf("/api/v1/images/still/%d?v=%s", e.ID, imageVersion(still))
 		}
 		e.Files = byEpisode[e.ID]
 		if e.Files == nil {
@@ -239,4 +319,26 @@ func (d *TitleDetail) fillCounts() {
 		n += len(s.Episodes)
 	}
 	d.TitleListItem.Episodes = n
+}
+
+// ImagePath returns the cached image file (relative to the drive root) for
+// a title poster or backdrop, or an episode still.
+func (s *Scanner) ImagePath(ctx context.Context, kind string, id int64) (string, error) {
+	var q string
+	switch kind {
+	case "poster":
+		q = `SELECT COALESCE(poster_path, '') FROM titles WHERE id = ?`
+	case "backdrop":
+		q = `SELECT COALESCE(backdrop_path, '') FROM titles WHERE id = ?`
+	case "still":
+		q = `SELECT COALESCE(still_path, '') FROM episodes WHERE id = ?`
+	default:
+		return "", ErrNotFound
+	}
+	var rel string
+	err := s.DB.QueryRowContext(ctx, q, id).Scan(&rel)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && rel == "") {
+		return "", ErrNotFound
+	}
+	return rel, err
 }
