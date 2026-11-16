@@ -195,3 +195,45 @@ Checks (each on the LAN, or on the PC):
 - [ ] Keyboard on the PC: Space pauses, arrows skip 10 seconds, F is full
       screen, M mutes, C turns subtitles on and off.
 - [ ] The family account sees its own Continue Watching, separate from yours.
+
+## Phase 5: Watch from anywhere (Tailscale Funnel)
+
+Checked automatically in the cloud: the public address hides the admin
+pages and first run setup, internet visitors are never treated as "this
+PC", the visitor's real address is used for the sign in limits, a wrong or
+fake auth key fails cleanly, and everything Tailscale stores stays in
+`data\tailscale` on the drive (log upload to Tailscale is turned off).
+
+One time setup (about 10 minutes, free):
+1. Create a Tailscale account at tailscale.com (sign in with Google or
+   Microsoft is fine).
+2. In the Tailscale admin console:
+   - **DNS** page: turn on **MagicDNS** and **HTTPS Certificates**.
+   - **Access controls** page: make sure the policy allows Funnel. The
+     default policy for new accounts already includes a `"funnel"` node
+     attribute; if yours does not, add this inside the policy and save:
+     ```
+     "nodeAttrs": [{"target": ["autogroup:member"], "attr": ["funnel"]}],
+     ```
+   - **Settings, Keys**: **Generate auth key**. Turn on **Reusable**, leave
+     the rest, copy the key (starts with `tskey-auth-`).
+3. In DriveFlix on the PC: **Admin**, **Watch from anywhere**, paste the
+   key, **Turn on remote access**. After a minute the status says
+   **Connected** and shows an address like
+   `https://driveflix.your-tailnet.ts.net`.
+
+Checks:
+- [ ] On your phone, turn Wi-Fi off (cellular only) and open the address in
+      Safari or Chrome. The DriveFlix sign in page loads with a padlock
+      (HTTPS). No app installed.
+- [ ] Sign in as the family account and play a house format movie.
+- [ ] Phase 5 gate: play two movies at once (two phones, or phone and a
+      laptop on another network) over cellular without buffering. If they
+      buffer, note your home upload speed (speedtest.net on the PC) and tell
+      Claude; the fallback is lower quality streams in Phase 6 or the
+      custom domain relay described in docs/LAUNCH.md.
+- [ ] `https://.../admin` on the public address shows "Page not found":
+      admin is only reachable on the PC (or from your own devices signed in
+      to Tailscale, at the "Admin (tailnet)" address).
+- [ ] Unplug the drive, plug it into another PC, start DriveFlix: the same
+      public address comes back without a new key.

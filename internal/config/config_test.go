@@ -84,3 +84,20 @@ func TestTMDBKeyFromEnvironment(t *testing.T) {
 		t.Fatal("environment key must not be written to the drive")
 	}
 }
+
+func TestUpdateDoesNotPersistEnvKey(t *testing.T) {
+	t.Setenv("DRIVEFLIX_TMDB_API_KEY", "envsecret")
+	file := filepath.Join(t.TempDir(), "driveflix.yaml")
+	Load(file)
+	cfg, err := Update(file, func(c *Config) { c.Remote.Enabled = true; c.Remote.AuthKey = "tskey-abc" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(file)
+	if strings.Contains(string(raw), "envsecret") {
+		t.Fatal("environment key written to the drive")
+	}
+	if !cfg.Remote.Enabled || !strings.Contains(string(raw), "tskey-abc") {
+		t.Fatalf("update not saved: %s", raw)
+	}
+}

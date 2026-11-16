@@ -3,6 +3,7 @@ import AccountPanel from "../AccountPanel";
 import type { User } from "../auth";
 import { fetchHealth, formatUptime, type Health } from "../health";
 import LibraryPanel from "../LibraryPanel";
+import RemotePanel from "../RemotePanel";
 import { Card } from "../ui";
 import UsersPanel from "../UsersPanel";
 
@@ -40,6 +41,7 @@ export function AdminPage({ me }: { me: User }) {
           </dl>
         </Card>
       )}
+      <RemotePanel />
       <LibraryPanel />
       <UsersPanel me={me} />
     </Page>
@@ -79,6 +81,7 @@ export function AboutPage() {
         <ul className="list-disc space-y-2 pl-5 text-zinc-400">
           <li>FFmpeg (ffmpeg.exe, ffprobe.exe in the bin folder) is licensed under the GNU GPL; its license is in bin\ffmpeg-LICENSE.txt.</li>
           <li>Go standard library, chi, modernc.org/sqlite, yaml.v3 and golang.org/x/crypto: BSD and MIT style licenses.</li>
+          <li>Tailscale (tsnet, remote access): BSD 3-Clause license.</li>
           <li>React, Vite and Tailwind CSS: MIT license.</li>
         </ul>
       </Card>

@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/adoriginality/home-server/internal/auth"
+	"github.com/adoriginality/home-server/internal/remote"
 )
 
 // SessionCookie is the name of the login cookie.
@@ -85,6 +86,9 @@ func clientIP(r *http.Request) string {
 }
 
 func isLocal(r *http.Request) bool {
+	if info, ok := remote.Info(r.Context()); ok && info.Public {
+		return false // internet visitors via Funnel are never "this PC"
+	}
 	ip := net.ParseIP(clientIP(r))
 	return ip != nil && ip.IsLoopback()
 }
