@@ -58,6 +58,7 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		"absolute library": "library:\n  movies: 'D:\\Movies'\n",
 		"escaping library": "library:\n  shows: ../Shows\n",
 		"bad log level":    "log:\n  level: loud\n",
+		"negative rescan":  "library:\n  rescan_minutes: -5\n",
 	}
 	for name, body := range cases {
 		file := filepath.Join(t.TempDir(), "driveflix.yaml")

@@ -20,6 +20,7 @@ import (
 	"github.com/adoriginality/home-server/internal/api"
 	"github.com/adoriginality/home-server/internal/config"
 	"github.com/adoriginality/home-server/internal/db"
+	"github.com/adoriginality/home-server/internal/library"
 	"github.com/adoriginality/home-server/internal/logging"
 	"github.com/adoriginality/home-server/internal/server"
 	"github.com/adoriginality/home-server/web"
@@ -115,10 +116,37 @@ func run(args []string, console io.Writer) error {
 		}
 	}
 
+	// appCtx stops background work (library scans) on shutdown.
+	appCtx, stopBackground := context.WithCancel(context.Background())
+	defer stopBackground()
+
+	prober := library.FFprobe{}
+	if _, err := os.Stat(paths.Tool("ffprobe")); err == nil {
+		prober.Path = paths.Tool("ffprobe")
+	}
+	scanner := &library.Scanner{
+		DB:          database,
+		Paths:       paths,
+		Movies:      cfg.Library.Movies,
+		Shows:       cfg.Library.Shows,
+		Prober:      prober,
+		Log:         log,
+		Concurrency: 2,
+	}
+	if err := scanner.MarkInterrupted(ctx); err != nil {
+		log.Warn("could not tidy old jobs", "err", err)
+	}
+	// Wait for a running scan to stop before the deferred database close.
+	defer scanner.Wait()
+	defer stopBackground()
+
 	handler := server.New(server.Options{
 		Log: log,
-		API: api.Deps{Version: version, Started: started, DB: database, Paths: paths},
-		UI:  web.Dist(),
+		API: api.Deps{
+			Version: version, Started: started, DB: database, Paths: paths,
+			Library: scanner, AppCtx: appCtx,
+		},
+		UI: web.Dist(),
 	})
 
 	host := "127.0.0.1"
@@ -143,6 +171,9 @@ func run(args []string, console io.Writer) error {
 		"url", fmt.Sprintf("http://127.0.0.1:%d", cfg.Server.Port),
 		"lan", cfg.Server.BindLAN,
 		"startup_ms", time.Since(started).Milliseconds())
+
+	// Scan in the background so startup stays fast on big libraries.
+	scanner.RunScheduled(appCtx, time.Duration(cfg.Library.RescanMinutes)*time.Minute)
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)

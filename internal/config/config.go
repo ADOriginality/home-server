@@ -30,6 +30,9 @@ type ServerConfig struct {
 type LibraryConfig struct {
 	Movies string `yaml:"movies"`
 	Shows  string `yaml:"shows"`
+	// RescanMinutes is how often the library is rescanned. 0 turns
+	// automatic rescans off (a scan still runs at startup).
+	RescanMinutes int `yaml:"rescan_minutes"`
 }
 
 type TMDBConfig struct {
@@ -51,7 +54,7 @@ type LogConfig struct {
 func Default() Config {
 	return Config{
 		Server:  ServerConfig{Port: 8484},
-		Library: LibraryConfig{Movies: "Media/Movies", Shows: "Media/Shows"},
+		Library: LibraryConfig{Movies: "Media/Movies", Shows: "Media/Shows", RescanMinutes: 30},
 		Remote:  RemoteConfig{Enabled: false, Hostname: "driveflix"},
 		Log:     LogConfig{Level: "info"},
 	}
@@ -113,6 +116,9 @@ func (c Config) Validate() error {
 		if _, err := SafeJoin("/root", rel); err != nil {
 			return fmt.Errorf("%s must be a path inside the DriveFlix folder: %w", name, err)
 		}
+	}
+	if c.Library.RescanMinutes < 0 {
+		return fmt.Errorf("library.rescan_minutes must be 0 or more")
 	}
 	switch c.Log.Level {
 	case "debug", "info", "warn", "error":

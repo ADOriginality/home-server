@@ -13,3 +13,5 @@
 *.log
 .DS_Store
 Thumbs.db
+/ffmpeg-bin/
+*.tsbuildinfo
