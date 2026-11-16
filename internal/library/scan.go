@@ -475,6 +475,9 @@ func upsertTitle(ctx context.Context, tx *sql.Tx, c *txCache, kind Kind, key str
 		INSERT INTO titles (kind, library_key, tmdb_id, name, sort_name, year, added_at)
 		VALUES (?, ?, NULLIF(?, 0), ?, ?, NULLIF(?, 0), ?)
 		ON CONFLICT (library_key) DO UPDATE SET
+			-- A new [tmdbid-N] tag on the folder means "use this one": fetch again.
+			metadata_status = CASE WHEN excluded.tmdb_id IS NOT NULL AND excluded.tmdb_id != COALESCE(titles.tmdb_id, 0)
+				THEN 'pending' ELSE titles.metadata_status END,
 			tmdb_id   = COALESCE(excluded.tmdb_id, titles.tmdb_id),
 			name      = CASE WHEN titles.metadata_fetched_at IS NULL THEN excluded.name ELSE titles.name END,
 			sort_name = CASE WHEN titles.metadata_fetched_at IS NULL THEN excluded.sort_name ELSE titles.sort_name END,

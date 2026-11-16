@@ -361,3 +361,27 @@ func TestDriveLetterChangeKeepsLibrary(t *testing.T) {
 		t.Fatalf("library did not survive the move: %+v", r)
 	}
 }
+
+func TestNewFolderTMDBTagRefetches(t *testing.T) {
+	f := newFixture(t)
+	f.write("Media/Movies/Beauty and the Beast/Beauty and the Beast.mp4", "x")
+	f.scan()
+	// Pretend TMDB matched it (wrongly) earlier.
+	f.db.Exec(`UPDATE titles SET tmdb_id = 321612, metadata_status = 'matched', metadata_fetched_at = '2026-11-16T00:00:00Z'`)
+	f.scan() // nothing changed: stays matched
+	if s := f.count(`SELECT COUNT(*) FROM titles WHERE metadata_status = 'matched'`); s != 1 {
+		t.Fatal("unchanged rescan should keep the match")
+	}
+	// A folder whose [tmdbid-N] tag disagrees with the stored match: the tag
+	// wins and the title is fetched again.
+	f.write("Media/Movies/Up [tmdbid-14160]/Up.mp4", "y")
+	f.scan()
+	f.db.Exec(`UPDATE titles SET tmdb_id = 999, metadata_status = 'matched', metadata_fetched_at = 'x' WHERE library_key LIKE '%Up%'`)
+	f.scan()
+	var status string
+	var id int
+	f.db.QueryRow(`SELECT metadata_status, tmdb_id FROM titles WHERE library_key LIKE '%Up%'`).Scan(&status, &id)
+	if status != "pending" || id != 14160 {
+		t.Fatalf("folder tag should win and trigger a fetch: %s %d", status, id)
+	}
+}

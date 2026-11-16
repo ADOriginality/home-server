@@ -2,7 +2,7 @@ import { useState } from "react";
 import { fixMatch, searchTMDB, titleLabel, type TMDBResult, type TitleItem } from "./library";
 
 /** Lets the admin pick the right TMDB entry for a title. */
-export default function FixMatch({ title, onDone }: { title: TitleItem; onDone: () => void }) {
+export default function FixMatch({ title, onDone }: { title: Pick<TitleItem, "id" | "kind" | "name">; onDone: () => void }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState(title.name);
   const [results, setResults] = useState<TMDBResult[] | null>(null);
