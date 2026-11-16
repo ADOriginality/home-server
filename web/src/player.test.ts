@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import { detectCaps, formatTime, fraction, keyAction, shouldSave, showNextCard } from "./player";
+import { matchPath } from "./router";
+
+describe("player helpers", () => {
+  it("formats times", () => {
+    expect(formatTime(0)).toBe("0:00");
+    expect(formatTime(65.9)).toBe("1:05");
+    expect(formatTime(3723)).toBe("1:02:03");
+    expect(formatTime(NaN)).toBe("0:00");
+  });
+
+  it("saves progress every 10 seconds and not before playback", () => {
+    expect(shouldSave(null, 0)).toBe(false);
+    expect(shouldSave(null, 3)).toBe(true);
+    expect(shouldSave(100, 105)).toBe(false);
+    expect(shouldSave(100, 110)).toBe(true);
+    expect(shouldSave(100, 40)).toBe(true); // seeking back
+  });
+
+  it("shows the next episode card in the last 20 seconds", () => {
+    expect(showNextCard(1785, 1800, true)).toBe(true);
+    expect(showNextCard(1700, 1800, true)).toBe(false);
+    expect(showNextCard(1785, 1800, false)).toBe(false);
+    expect(showNextCard(5, 20, true)).toBe(false); // tiny clips
+  });
+
+  it("clamps watched fractions", () => {
+    expect(fraction(50, 100)).toBe(0.5);
+    expect(fraction(150, 100)).toBe(1);
+    expect(fraction(10, 0)).toBe(0);
+    expect(fraction(undefined, 100)).toBe(0);
+  });
+
+  it("detects codecs from canPlayType", () => {
+    const iPhone = (t: string) => (t.includes("hvc1") || t.includes("ac-3") || t.includes("ec-3") ? "probably" : "");
+    expect(detectCaps(iPhone, true, false)).toBe("h264,aac,mp3,hevc,ac3,eac3,hls");
+    const firefox = (t: string) => (t.includes("vp9") || t.includes("opus") ? "probably" : "");
+    expect(detectCaps(firefox, false, true)).toBe("h264,aac,mp3,vp9,opus,hls");
+  });
+
+  it("maps keyboard shortcuts", () => {
+    expect(keyAction(" ")).toBe("toggle");
+    expect(keyAction("ArrowLeft")).toBe("back10");
+    expect(keyAction("f")).toBe("fullscreen");
+    expect(keyAction("m")).toBe("mute");
+    expect(keyAction("c")).toBe("captions");
+    expect(keyAction("x")).toBe(null);
+  });
+});
+
+describe("router", () => {
+  it("matches patterns", () => {
+    expect(matchPath("/title/:id", "/title/42")).toEqual({ id: "42" });
+    expect(matchPath("/title/:id", "/title/42/x")).toBe(null);
+    expect(matchPath("/movies", "/movies")).toEqual({});
+    expect(matchPath("/watch/:file", "/movies")).toBe(null);
+    expect(matchPath("/", "/")).toEqual({});
+  });
+});

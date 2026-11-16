@@ -163,3 +163,35 @@ Checks:
 - [ ] Remember: a phone on the home network must use the PC's address (for
       example `http://192.168.1.50:8484`), and the first account can only
       be created on the PC itself.
+
+## Phase 4: Library and player
+
+Checked automatically in the cloud: home rows (Continue Watching, Recently
+Added, Movies, Shows, genres), browse filters and sorting, search across
+titles, cast and episode names, title pages with seasons and episodes,
+progress saving and resume, next episode, Mark watched, subtitle sidecar
+files converted from SRT to WebVTT, direct play with seeking (HTTP range
+requests), signed stream links that expire after 6 hours, and the player
+loading and playing a sample MP4 in a browser.
+
+What plays right now: files already in the house format (MP4 with H.264
+video and AAC audio, for example converted with HandBrake). Raw MakeMKV rips
+show a "needs converting" message until Phase 6 adds converting on the fly.
+
+Subtitles: put an `.srt` file next to the video with the same name, for
+example `Up (2009).en.srt` or `Up (2009).srt`. DVD picture subtitles inside
+MKV rips cannot be shown by browsers (see docs/LAUNCH.md, Media pipeline).
+
+Checks (each on the LAN, or on the PC):
+- [ ] Convert one DVD rip to MP4 with HandBrake (Fast 480p30 preset is
+      fine for a test) and put it in `Media\Movies\Name (Year)\`. Press
+      **Scan now** on the Admin page.
+- [ ] It plays and seeks instantly in: Chrome, Edge, Firefox (PC), Safari
+      on iPhone, Chrome on Android.
+- [ ] Stop halfway, go back: it appears in Continue Watching; opening it
+      offers "Resume from".
+- [ ] For a show: the next episode card appears 20 seconds before the end,
+      and the next episode starts by itself.
+- [ ] Keyboard on the PC: Space pauses, arrows skip 10 seconds, F is full
+      screen, M mutes, C turns subtitles on and off.
+- [ ] The family account sees its own Continue Watching, separate from yours.

@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strconv"
-
-	"github.com/go-chi/chi/v5"
 
 	"github.com/adoriginality/home-server/internal/library"
 )
@@ -21,38 +18,6 @@ func (d Deps) librarySummary(w http.ResponseWriter, r *http.Request) {
 	sum.MetadataRunning = d.Metadata != nil && d.Metadata.Busy()
 	w.Header().Set("Cache-Control", "no-store")
 	WriteJSON(w, http.StatusOK, sum)
-}
-
-func (d Deps) listTitles(w http.ResponseWriter, r *http.Request) {
-	kind := r.URL.Query().Get("kind")
-	if kind != "" && kind != "movie" && kind != "show" {
-		WriteError(w, http.StatusBadRequest, "bad_request", "kind must be movie or show")
-		return
-	}
-	list, err := d.Library.ListTitles(r.Context(), kind)
-	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
-		return
-	}
-	WriteJSON(w, http.StatusOK, map[string]any{"titles": list})
-}
-
-func (d Deps) getTitle(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
-	if err != nil || id <= 0 {
-		WriteError(w, http.StatusBadRequest, "bad_request", "invalid title id")
-		return
-	}
-	t, err := d.Library.GetTitle(r.Context(), id)
-	if errors.Is(err, library.ErrNotFound) {
-		WriteError(w, http.StatusNotFound, "not_found", "no such title")
-		return
-	}
-	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
-		return
-	}
-	WriteJSON(w, http.StatusOK, t)
 }
 
 func (d Deps) startScan(w http.ResponseWriter, r *http.Request) {

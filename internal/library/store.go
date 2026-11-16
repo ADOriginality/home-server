@@ -196,6 +196,7 @@ type MediaFile struct {
 	Audio      json.RawMessage `json:"audio"`
 	Subtitles  json.RawMessage `json:"subtitles"`
 	ProbeError string          `json:"probe_error,omitempty"`
+	Progress   *FileProgress   `json:"progress,omitempty"`
 }
 
 type EpisodeDetail struct {
