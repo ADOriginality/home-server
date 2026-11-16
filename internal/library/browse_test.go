@@ -165,3 +165,35 @@ func TestBrowseSearchAndSort(t *testing.T) {
 		t.Fatalf("rows %v", ids)
 	}
 }
+
+func TestMP4PreferredOverMKV(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.write("Media/Shows/Baby Signing Time (2005)/Season 01/Baby Signing Time (2005) - S01E01.mkv", "rip")
+	f.write("Media/Shows/Baby Signing Time (2005)/Season 01/Baby Signing Time (2005) - S01E01.mp4", "converted")
+	f.write("Media/Shows/Baby Signing Time (2005)/Season 01/Baby Signing Time (2005) - S01E02.mp4", "two")
+	f.write("Media/Movies/Up (2009)/Up (2009).mkv", "rip")
+	f.write("Media/Movies/Up (2009)/Up (2009).mp4", "converted")
+	f.scan()
+	u := f.user("kid")
+	mp4 := f.fileID("S01E01.mp4")
+	var showID, upID int64
+	f.db.QueryRow(`SELECT id FROM titles WHERE name = 'Baby Signing Time'`).Scan(&showID)
+	f.db.QueryRow(`SELECT id FROM titles WHERE name = 'Up'`).Scan(&upID)
+
+	ut, _ := f.s.GetUserTitle(ctx, u, showID)
+	if ut.Play.FileID != mp4 {
+		t.Fatalf("play target %d, want the MP4 %d", ut.Play.FileID, mp4)
+	}
+	if got := ut.Seasons[0].Episodes[0].Files[0].ID; got != mp4 {
+		t.Fatalf("episode's first file %d, want the MP4", got)
+	}
+	// Next after episode 1 is episode 2, not the other copy of episode 1.
+	if next, _ := f.s.NextFile(ctx, mp4); next != f.fileID("S01E02.mp4") {
+		t.Fatalf("next = %d", next)
+	}
+	up, _ := f.s.GetUserTitle(ctx, u, upID)
+	if up.Play.FileID != f.fileID("Up (2009).mp4") {
+		t.Fatal("movie should play the MP4")
+	}
+}

@@ -158,14 +158,24 @@ func (s *Scanner) GetPlayFile(ctx context.Context, fileID int64) (PlayFile, erro
 	return p, nil
 }
 
-// orderedFiles returns a title's main files in viewing order.
+// playPref ranks files so that browser playable ones win when the same
+// episode or part exists twice (for example an MKV rip and its MP4).
+const playPref = `CASE WHEN lower(m.rel_path) LIKE '%.mp4' OR lower(m.rel_path) LIKE '%.m4v' THEN 0
+	WHEN m.video_codec = 'h264' THEN 1 ELSE 2 END`
+
+// orderedFiles returns a title's main files in viewing order, one per
+// episode (or movie part), preferring MP4.
 func (s *Scanner) orderedFiles(ctx context.Context, titleID int64) ([]int64, error) {
 	rows, err := s.DB.QueryContext(ctx, `
-		SELECT m.id FROM media_files m
-		LEFT JOIN episodes e ON e.id = m.episode_id
-		LEFT JOIN seasons se ON se.id = e.season_id
-		WHERE m.title_id = ? AND m.is_extra = 0
-		ORDER BY CASE WHEN se.season_number = 0 THEN 1 ELSE 0 END, se.season_number, e.episode_number, m.part, m.rel_path`, titleID)
+		SELECT id FROM (
+			SELECT m.id, se.season_number AS sn, e.episode_number AS en, m.part, m.rel_path,
+				ROW_NUMBER() OVER (PARTITION BY COALESCE(m.episode_id, 0), m.part ORDER BY `+playPref+`, m.rel_path) AS pick
+			FROM media_files m
+			LEFT JOIN episodes e ON e.id = m.episode_id
+			LEFT JOIN seasons se ON se.id = e.season_id
+			WHERE m.title_id = ? AND m.is_extra = 0
+		) WHERE pick = 1
+		ORDER BY CASE WHEN sn = 0 THEN 1 ELSE 0 END, sn, en, part, rel_path`, titleID)
 	if err != nil {
 		return nil, err
 	}
