@@ -105,3 +105,33 @@ Checks:
 exFAT reminder: exFAT has no journal, so always close DriveFlix (close its
 window) before unplugging the drive. A proper "Safe to unplug" button comes
 in a later phase.
+
+## Phase 2: Posters and descriptions (TMDB)
+
+Checked automatically in the cloud against a simulated TMDB: matching by
+name and year, `[tmdbid-N]` folder tags, shows with episode names and
+stills, unmatched titles, retries, the 150 day refresh, and the gate:
+posters and descriptions still show with the internet off after one online
+scan.
+
+One time setup (about 5 minutes):
+1. Create a free account at themoviedb.org, then go to Settings, API, and
+   request a key (choose "Personal" use). Copy the **API Key** (the short
+   one) or the **API Read Access Token** (the long one); either works.
+2. Close DriveFlix. Open `config\driveflix.yaml` in Notepad and paste it:
+   ```
+   tmdb:
+       api_key: "paste-your-key-here"
+   ```
+3. Start DriveFlix.
+
+Checks:
+- [ ] Within a minute of starting, posters appear next to titles in the
+      Library box, and the console shows `metadata update finished`.
+- [ ] `data\images\posters\` on the drive now has .jpg files.
+- [ ] Baby Signing Time: if TMDB does not know it, it appears under
+      "Titles TMDB could not match". Press **Fix match**, search, pick the
+      right entry (or leave it; it still plays without a poster).
+- [ ] Unplug the network cable or turn off Wi-Fi on the PC, restart
+      DriveFlix: posters still show.
+- [ ] Never share your TMDB key; it lives only in `config\` on the drive.

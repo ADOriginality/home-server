@@ -39,6 +39,9 @@ type Scanner struct {
 	// Concurrency is the number of ffprobe processes run at once. Kept low
 	// because the drive may be a spinning USB disk.
 	Concurrency int
+	// AfterScan, when set, runs after each successful background scan
+	// (used to fetch TMDB metadata for new titles).
+	AfterScan func(ctx context.Context)
 
 	busy atomic.Bool
 	wg   sync.WaitGroup

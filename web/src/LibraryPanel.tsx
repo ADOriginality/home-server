@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import FixMatch from "./FixMatch";
 import {
   describeScan,
   fetchSummary,
@@ -33,7 +34,7 @@ export default function LibraryPanel() {
   }, [load]);
 
   // While a scan runs, refresh every 2 seconds.
-  const scanning = (summary?.scanning ?? false) || requested;
+  const scanning = (summary?.scanning ?? false) || (summary?.metadata_running ?? false) || requested;
   useEffect(() => {
     if (!scanning) return;
     const id = window.setInterval(() => {
@@ -79,7 +80,16 @@ export default function LibraryPanel() {
             <Stat label="Shows" value={summary.shows} />
             <Stat label="Episodes" value={summary.episodes} />
           </dl>
-          <p className="mb-5 text-zinc-400">{describeScan(summary.last_scan, scanning)}</p>
+          <p className="mb-2 text-zinc-400">{describeScan(summary.last_scan, summary.scanning || requested)}</p>
+          {summary.metadata_running && <p className="mb-2 text-zinc-400">Fetching posters and descriptions...</p>}
+          {!summary.tmdb_configured && (
+            <p className="mb-2 text-zinc-400">
+              Posters and descriptions are off. Add your free TMDB API key as <code className="text-zinc-200">api_key</code> under{" "}
+              <code className="text-zinc-200">tmdb:</code> in <code className="text-zinc-200">config\driveflix.yaml</code>, then restart
+              DriveFlix.
+            </p>
+          )}
+          <div className="mb-5" />
 
           {titles.length === 0 && (
             <p className="text-zinc-400">
@@ -90,6 +100,24 @@ export default function LibraryPanel() {
 
           <TitleList heading="Movies" items={movies} detail={() => ""} />
           <TitleList heading="Shows" items={shows} detail={showSize} />
+
+          {summary.needs_match.length > 0 && (
+            <div className="mb-5 rounded-lg bg-amber-950/40 p-3 ring-1 ring-amber-900/60">
+              <h3 className="font-semibold text-amber-300">Titles TMDB could not match ({summary.needs_match.length})</h3>
+              <p className="mb-2 text-xs text-amber-200/70">Search for the right one, or add [tmdbid-123] to the folder name.</p>
+              <ul className="divide-y divide-amber-900/40">
+                {summary.needs_match.map((t) => (
+                  <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <span className="text-zinc-200">
+                      {titleLabel(t)}
+                      {t.metadata_error && <span className="block text-xs text-zinc-400">{t.metadata_error}</span>}
+                    </span>
+                    <FixMatch title={t} onDone={() => void load()} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <FileNotes
             heading="Files DriveFlix could not sort"
@@ -131,8 +159,15 @@ function TitleList({
       <h3 className="mb-2 text-xs font-semibold tracking-wide text-zinc-500 uppercase">{heading}</h3>
       <ul className="divide-y divide-zinc-800">
         {items.map((t) => (
-          <li key={t.id} className="flex justify-between gap-4 py-2">
-            <span className="text-zinc-100">{titleLabel(t)}</span>
+          <li key={t.id} className="flex items-center justify-between gap-4 py-2">
+            <span className="flex items-center gap-3 text-zinc-100">
+              {t.poster_url ? (
+                <img src={t.poster_url} alt="" loading="lazy" className="h-15 w-10 shrink-0 rounded bg-zinc-800 object-cover" />
+              ) : (
+                <span className="h-15 w-10 shrink-0 rounded bg-zinc-800" />
+              )}
+              {titleLabel(t)}
+            </span>
             <span className="shrink-0 text-zinc-500">{detail(t)}</span>
           </li>
         ))}

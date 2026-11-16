@@ -14,15 +14,17 @@ import (
 	"github.com/adoriginality/home-server/internal/config"
 	"github.com/adoriginality/home-server/internal/db"
 	"github.com/adoriginality/home-server/internal/library"
+	"github.com/adoriginality/home-server/internal/metadata"
 )
 
 // Deps are shared by every handler.
 type Deps struct {
-	Version string
-	Started time.Time
-	DB      *db.DB
-	Paths   config.Paths
-	Library *library.Scanner
+	Version  string
+	Started  time.Time
+	DB       *db.DB
+	Paths    config.Paths
+	Library  *library.Scanner
+	Metadata *metadata.Worker
 	// AppCtx lives as long as the server; background jobs started from a
 	// request use it so they outlive the request but stop on shutdown.
 	AppCtx context.Context
@@ -42,10 +44,14 @@ func Router(d Deps) http.Handler {
 		r.Get("/library/summary", d.librarySummary)
 		r.Get("/titles", d.listTitles)
 		r.Get("/titles/{id}", d.getTitle)
+		r.Get("/images/{kind}/{id}", d.serveImage)
 		r.Route("/admin", func(r chi.Router) {
 			r.Use(localOnly, requireXHR)
 			r.Post("/scan", d.startScan)
 			r.Get("/jobs", d.listJobs)
+			r.Get("/metadata/search", d.metadataSearch)
+			r.Post("/metadata/refresh", d.refreshMetadata)
+			r.Post("/titles/{id}/match", d.fixMatch)
 		})
 	}
 	return r

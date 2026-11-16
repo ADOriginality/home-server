@@ -66,6 +66,9 @@ func (s *Scanner) StartJob(ctx context.Context) (int64, error) {
 		if dbErr != nil {
 			s.log().Error("recording scan result", "err", dbErr)
 		}
+		if err == nil && s.AfterScan != nil && ctx.Err() == nil {
+			s.AfterScan(ctx)
+		}
 	}()
 	return id, nil
 }

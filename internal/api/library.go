@@ -18,6 +18,8 @@ func (d Deps) librarySummary(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
 		return
 	}
+	sum.TMDBConfigured = d.Metadata != nil && d.Metadata.Enabled()
+	sum.MetadataRunning = d.Metadata != nil && d.Metadata.Busy()
 	w.Header().Set("Cache-Control", "no-store")
 	WriteJSON(w, http.StatusOK, sum)
 }

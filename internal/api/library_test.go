@@ -140,3 +140,59 @@ func itoa(n int64) string {
 	b, _ := json.Marshal(n)
 	return string(b)
 }
+
+func TestImageServingAndPathGuard(t *testing.T) {
+	h, s, paths := newLibraryAPI(t)
+	movie := filepath.Join(paths.Media, "Movies", "Up (2009)", "Up (2009).mp4")
+	os.MkdirAll(filepath.Dir(movie), 0o755)
+	os.WriteFile(movie, []byte("x"), 0o644)
+	if _, err := s.Scan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	img := filepath.Join(paths.Images, "posters", "movie-14160.jpg")
+	os.MkdirAll(filepath.Dir(img), 0o755)
+	os.WriteFile(img, []byte("JPEG"), 0o644)
+	os.WriteFile(filepath.Join(paths.ConfigDir, "secret.txt"), []byte("TOPSECRET"), 0o600)
+
+	s.DB.Exec(`UPDATE titles SET poster_path = 'data/images/posters/movie-14160.jpg',
+		backdrop_path = 'config/secret.txt', metadata_fetched_at = 'x'`)
+	rec := do(h, "GET", "/images/poster/1", local, nil)
+	if rec.Code != 200 || rec.Body.String() != "JPEG" || !strings.Contains(rec.Header().Get("Cache-Control"), "max-age") {
+		t.Fatalf("poster: %d %q", rec.Code, rec.Body)
+	}
+	// A stored path outside data/images is refused even if the row says so.
+	rec = do(h, "GET", "/images/backdrop/1", local, nil)
+	if rec.Code != http.StatusForbidden || strings.Contains(rec.Body.String(), "TOPSECRET") {
+		t.Fatalf("backdrop outside images: %d %s", rec.Code, rec.Body)
+	}
+	s.DB.Exec(`UPDATE titles SET backdrop_path = 'data/images/../../config/secret.txt'`)
+	if rec := do(h, "GET", "/images/backdrop/1", local, nil); strings.Contains(rec.Body.String(), "TOPSECRET") {
+		t.Fatal("traversal through data/images leaked a file")
+	}
+	if rec := do(h, "GET", "/images/still/99", local, nil); rec.Code != 404 {
+		t.Fatalf("missing still: %d", rec.Code)
+	}
+	if rec := do(h, "GET", "/images/other/1", local, nil); rec.Code != 404 {
+		t.Fatalf("unknown kind: %d", rec.Code)
+	}
+	// Title JSON points at the image endpoint.
+	rec = do(h, "GET", "/titles/1", local, nil)
+	if !strings.Contains(rec.Body.String(), `"poster_url":"/api/v1/images/poster/1?v=`) {
+		t.Fatalf("poster_url missing: %s", rec.Body)
+	}
+}
+
+func TestMetadataEndpointsNeedKey(t *testing.T) {
+	h, _, _ := newLibraryAPI(t)
+	hdr := map[string]string{"X-Requested-With": "x"}
+	if rec := do(h, "GET", "/admin/metadata/search?kind=movie&q=up", local, nil); rec.Code != http.StatusPreconditionFailed {
+		t.Fatalf("search: %d", rec.Code)
+	}
+	if rec := do(h, "POST", "/admin/metadata/refresh", local, hdr); rec.Code != http.StatusPreconditionFailed {
+		t.Fatalf("refresh: %d", rec.Code)
+	}
+	rec := do(h, "GET", "/library/summary", local, nil)
+	if !strings.Contains(rec.Body.String(), `"tmdb_configured":false`) {
+		t.Fatalf("summary: %s", rec.Body)
+	}
+}
