@@ -23,3 +23,17 @@ export interface RemoteStatus {
 
 export const fetchRemote = () => get<RemoteStatus>("/api/v1/admin/remote");
 export const configureRemote = (enabled: boolean, auth_key = "") => post<RemoteStatus>("/api/v1/admin/remote", { enabled, auth_key });
+
+export interface AdminStatus {
+  version: string;
+  uptime_s: number;
+  disk?: { free_bytes: number; total_bytes: number };
+  low_space?: boolean;
+  last_backup?: string;
+  recovered_from?: string;
+  watching: { username: string; label: string; seen: string }[];
+}
+
+export const fetchAdminStatus = () => get<AdminStatus>("/api/v1/admin/status");
+export const fetchLogs = () => get<{ lines: string[] }>("/api/v1/admin/logs").then((r) => r.lines);
+export const shutdownServer = () => post<unknown>("/api/v1/admin/shutdown");

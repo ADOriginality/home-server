@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import AccountPanel from "../AccountPanel";
 import type { User } from "../auth";
-import { fetchHealth, formatUptime, type Health } from "../health";
+import { fetchHealth, type Health } from "../health";
 import LibraryPanel from "../LibraryPanel";
 import RemotePanel from "../RemotePanel";
+import StatusPanel from "../StatusPanel";
 import { Card } from "../ui";
 import UsersPanel from "../UsersPanel";
 
@@ -17,30 +18,9 @@ function Page({ title, children }: { title: string; children: React.ReactNode })
 }
 
 export function AdminPage({ me }: { me: User }) {
-  const [health, setHealth] = useState<Health | null>(null);
-  useEffect(() => {
-    fetchHealth().then(setHealth, () => undefined);
-  }, []);
   return (
     <Page title="Admin">
-      {health && (
-        <Card title="Server status">
-          <dl className="grid grid-cols-2 gap-y-2">
-            <dt className="text-zinc-500">Status</dt>
-            <dd className={health.status === "ok" ? "text-green-400" : "text-amber-400"}>{health.status === "ok" ? "Running" : "Needs attention"}</dd>
-            <dt className="text-zinc-500">Version</dt>
-            <dd>{health.version}</dd>
-            <dt className="text-zinc-500">Up for</dt>
-            <dd>{formatUptime(health.uptime_s)}</dd>
-            <dt className="text-zinc-500">Database</dt>
-            <dd>
-              {health.database} (schema {health.schema_version})
-            </dd>
-            <dt className="text-zinc-500">ffmpeg</dt>
-            <dd>{health.ffmpeg && health.ffprobe ? "Found" : "Missing from bin folder"}</dd>
-          </dl>
-        </Card>
-      )}
+      <StatusPanel />
       <RemotePanel />
       <LibraryPanel />
       <UsersPanel me={me} />

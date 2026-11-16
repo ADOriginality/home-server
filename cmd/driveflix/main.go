@@ -34,52 +34,61 @@ import (
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
+// stopRequests receives "quit" or "unplug" from the admin page.
+var stopRequests = make(chan string, 1)
+
 func main() {
-	if err := run(os.Args[1:], os.Stdout); err != nil {
+	reason, err := run(os.Args[1:], os.Stdout)
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "DriveFlix could not start:", err)
+		showMessage("DriveFlix could not start", err.Error(), true)
 		os.Exit(1)
+	}
+	if reason == "unplug" {
+		showMessage("DriveFlix", "DriveFlix has stopped and saved everything. It is now safe to unplug the drive.", false)
 	}
 }
 
-func run(args []string, console io.Writer) error {
+func run(args []string, console io.Writer) (stopReason string, err error) {
 	fs := flag.NewFlagSet("driveflix", flag.ContinueOnError)
 	rootFlag := fs.String("root", "", "drive root folder (default: the folder holding this program)")
 	portFlag := fs.Int("port", 0, "override server.port from the config file")
 	showVersion := fs.Bool("version", false, "print version and exit")
+	noBrowser := fs.Bool("no-browser", false, "do not open the browser at startup")
 	if err := fs.Parse(args); err != nil {
-		return err
+		return "", err
 	}
 	if *showVersion {
 		fmt.Fprintln(console, "DriveFlix", version)
-		return nil
+		return "", nil
 	}
 
 	started := time.Now()
 	root, err := config.ResolveRoot(*rootFlag)
 	if err != nil {
-		return err
+		return "", err
 	}
 	paths := config.NewPaths(root)
 	if err := os.MkdirAll(paths.ConfigDir, 0o755); err != nil {
-		return fmt.Errorf("create config folder: %w", err)
+		return "", fmt.Errorf("create config folder: %w", err)
 	}
 	cfg, created, err := config.Load(paths.ConfigFile)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if *portFlag != 0 {
 		cfg.Server.Port = *portFlag
 		if err := cfg.Validate(); err != nil {
-			return err
+			return "", err
 		}
 	}
 	if err := paths.EnsureLayout(&cfg); err != nil {
-		return err
+		return "", err
 	}
 
 	log, logCloser, err := logging.Setup(paths.Logs, cfg.Log.Level, console)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer logCloser.Close()
 	// Libraries that use the standard logger (Tailscale) write into our
@@ -95,9 +104,10 @@ func run(args []string, console io.Writer) error {
 		log.Warn("could not clear old transcode files", "err", err)
 	}
 
-	database, err := db.Open(paths.DB)
+	ctx := context.Background()
+	database, recoveredFrom, err := openDatabase(ctx, paths, log)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer func() {
 		if err := database.Close(); err != nil {
@@ -106,14 +116,9 @@ func run(args []string, console io.Writer) error {
 			log.Info("database closed cleanly")
 		}
 	}()
-	ctx := context.Background()
-	if err := database.IntegrityCheck(ctx); err != nil {
-		// Restoring from data/backups arrives with the backup job (Phase 7).
-		log.Error("database integrity check failed", "err", err)
-	}
 	applied, err := database.Migrate(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if len(applied) > 0 {
 		log.Info("applied database migrations", "versions", applied)
@@ -164,13 +169,13 @@ func run(args []string, console io.Writer) error {
 
 	auditFile, err := os.OpenFile(filepath.Join(paths.Logs, "auth.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
-		return fmt.Errorf("open auth log: %w", err)
+		return "", fmt.Errorf("open auth log: %w", err)
 	}
 	defer auditFile.Close()
 	authSvc := auth.NewService(database, log, auditFile)
 	mediaKey, err := auth.LoadOrCreateKey(filepath.Join(paths.ConfigDir, "media.key"))
 	if err != nil {
-		return err
+		return "", err
 	}
 	if _, err := database.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at < ?`,
 		time.Now().UTC().Format(time.RFC3339)); err != nil {
@@ -189,6 +194,13 @@ func run(args []string, console io.Writer) error {
 			Version: version, Started: started, DB: database, Paths: paths,
 			Library: scanner, Metadata: meta, AppCtx: appCtx,
 			Auth: authSvc, Signer: auth.NewSigner(mediaKey), Remote: rc,
+			RecoveredFrom: recoveredFrom,
+			Shutdown: func(reason string) {
+				select {
+				case stopRequests <- reason:
+				default:
+				}
+			},
 		},
 		UI: web.Dist(),
 	})
@@ -200,7 +212,7 @@ func run(args []string, console io.Writer) error {
 	addr := net.JoinHostPort(host, strconv.Itoa(cfg.Server.Port))
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
-		return fmt.Errorf("listen on %s (is DriveFlix already running, or is the port in use?): %w", addr, err)
+		return "", fmt.Errorf("listen on %s (is DriveFlix already running, or is the port in use?): %w", addr, err)
 	}
 	srv := &http.Server{
 		Handler:           handler,
@@ -222,15 +234,23 @@ func run(args []string, console io.Writer) error {
 
 	// Scan in the background so startup stays fast on big libraries.
 	scanner.RunScheduled(appCtx, time.Duration(cfg.Library.RescanMinutes)*time.Minute)
+	// Nightly database copy in data/backups (keeps 7).
+	go runBackups(appCtx, database, paths, log)
+
+	if !*noBrowser {
+		openBrowser(fmt.Sprintf("http://127.0.0.1:%d/", cfg.Server.Port))
+	}
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	select {
 	case sig := <-stop:
 		log.Info("shutting down", "signal", sig.String())
+	case stopReason = <-stopRequests:
+		log.Info("shutting down", "requested", stopReason)
 	case err := <-errCh:
 		if !errors.Is(err, http.ErrServerClosed) {
-			return err
+			return "", err
 		}
 	}
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -238,7 +258,58 @@ func run(args []string, console io.Writer) error {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		log.Warn("forced shutdown", "err", err)
 	}
-	return nil
+	return stopReason, nil
+}
+
+// openDatabase opens the database, restoring the newest good backup if the
+// file is damaged (for example after the drive was pulled out mid write).
+func openDatabase(ctx context.Context, paths config.Paths, log *slog.Logger) (*db.DB, string, error) {
+	d, err := db.Open(paths.DB)
+	if err == nil {
+		if err = d.IntegrityCheck(ctx); err == nil {
+			return d, "", nil
+		}
+		d.DB.Close()
+	}
+	log.Error("database is damaged; restoring the newest backup", "err", err)
+	used, rerr := db.Recover(ctx, paths.DB, paths.Backups, time.Now())
+	if rerr != nil {
+		return nil, "", fmt.Errorf("database is damaged and restoring a backup failed: %w", rerr)
+	}
+	if used == "" {
+		return nil, "", fmt.Errorf("the database file %s is damaged and there is no backup yet: %w", paths.DB, err)
+	}
+	d, err = db.Open(paths.DB)
+	if err != nil {
+		return nil, "", err
+	}
+	log.Warn("database restored from backup", "backup", filepath.Base(used))
+	return d, filepath.Base(used), nil
+}
+
+// runBackups copies the database when the last copy is a day old.
+func runBackups(ctx context.Context, d *db.DB, paths config.Paths, log *slog.Logger) {
+	check := func() {
+		if time.Since(db.LastBackup(paths.Backups)) < 24*time.Hour {
+			return
+		}
+		if p, err := d.Backup(ctx, paths.Backups, time.Now()); err != nil {
+			log.Warn("database backup failed", "err", err)
+		} else {
+			log.Info("database backed up", "file", filepath.Base(p))
+		}
+	}
+	check()
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			check()
+		}
+	}
 }
 
 // slogWriter adapts the standard logger to slog at debug level.

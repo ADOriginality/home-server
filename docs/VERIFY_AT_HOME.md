@@ -267,3 +267,45 @@ Checks:
 - [ ] Android or PC: **Download** saves an MP4 to the Downloads folder.
 - [ ] Turn off downloads for the family account (Admin, Accounts): the
       Download buttons disappear for them.
+
+## Phase 7: Polish and packaging
+
+Checked automatically in the cloud: a database copy is made at startup
+when the last one is a day old and every day after (7 kept in
+`data\backups`); a damaged database (simulated by overwriting its header)
+is detected at startup, moved aside as `driveflix.db.damaged-...` and
+replaced with the newest good backup; **Safe to unplug** stops everything,
+closes the database cleanly and exits; the admin dashboard shows drive
+space, last backup and who is watching; the log is viewable from Admin.
+
+Not done yet, waiting on Anthony: a tray icon (Start/Stop/Open next to the
+clock). It needs a new library (fyne.io/systray); CLAUDE.md says to ask
+before adding one. Until then the DriveFlix console window stays open while
+it runs, and closing it stops DriveFlix safely.
+
+Checks:
+- [ ] Double click `DriveFlix.exe`: your browser opens DriveFlix by itself.
+- [ ] Admin, **Server status**: drive space looks right for your 952 GB
+      drive, and "Last backup" shows a time a minute after starting.
+- [ ] Press **Safe to unplug**: a message says it is safe, the console
+      window closes. Unplug, replug, start again: everything is there.
+- [ ] The yank test: while a video plays, pull the drive out. Plug it back
+      in and start DriveFlix. It starts normally (if the database was
+      damaged, Admin shows a yellow note that it was restored from a
+      backup). Progress is kept to within about 10 seconds.
+- [ ] Fresh setup test (optional): unzip a new release onto a spare USB
+      stick, start it, create the admin, turn on remote access, play a
+      movie. Under 15 minutes following `README.txt` on the drive.
+
+## v1 acceptance (from docs/LAUNCH.md)
+
+- [ ] Second PC that has never seen the drive: ready in under 10 seconds
+- [ ] Drive letter changed: library and posters intact
+- [ ] Firewall prompt (only with LAN access on) and SmartScreen "Run anyway"
+- [ ] Plays and seeks on iPhone, Android, Windows Chrome/Edge, Mac Safari
+- [ ] Remote playback over cellular in a plain browser, no app
+- [ ] Two remote streams at once without buffering
+- [ ] Download to iPhone Files and Android; plays in airplane mode
+- [ ] 6 wrong passwords lock the account; the lock expires; the log shows it
+- [ ] Yank the drive mid stream, replug, restart: database OK, progress kept
+- [ ] TMDB attribution on the About page

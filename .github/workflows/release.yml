@@ -120,7 +120,7 @@ jobs:
             try {
               $exe = "$($letter):\DriveFlix\DriveFlix.exe"
               $sw = [Diagnostics.Stopwatch]::StartNew()
-              $p = Start-Process -FilePath $exe -PassThru -NoNewWindow `
+              $p = Start-Process -FilePath $exe -ArgumentList '--no-browser' -PassThru -NoNewWindow `
                 -RedirectStandardOutput "$env:RUNNER_TEMP\out-$letter.log" `
                 -RedirectStandardError "$env:RUNNER_TEMP\err-$letter.log"
               $health = $null
@@ -163,6 +163,7 @@ jobs:
           if ((Get-Content $cfg -Raw) -match '[A-Za-z]:\\') { throw "config contains an absolute drive path" }
           $log = Get-Content (Join-Path $stage 'DriveFlix\data\logs\driveflix.log') -Raw
           if ($log -notmatch 'library scan finished') { throw "startup library scan did not run" }
+          if (-not (Get-ChildItem (Join-Path $stage 'DriveFlix\data\backups') -Filter 'driveflix-*.db')) { throw "no database backup was made" }
           Write-Host "Drive letter smoke test passed."
 
       - uses: actions/upload-artifact@v5

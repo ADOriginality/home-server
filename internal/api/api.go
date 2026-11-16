@@ -29,6 +29,11 @@ type Deps struct {
 	Auth     *auth.Service
 	Signer   *auth.Signer
 	Remote   RemoteControl
+	// RecoveredFrom names the backup restored at startup, if the database
+	// was damaged.
+	RecoveredFrom string
+	// Shutdown asks the program to stop cleanly.
+	Shutdown func(reason string)
 	// AppCtx lives as long as the server; background jobs started from a
 	// request use it so they outlive the request but stop on shutdown.
 	AppCtx context.Context
@@ -94,6 +99,9 @@ func Router(d Deps) http.Handler {
 		r.Post("/sessions/revoke-all", d.revokeAll)
 		r.Get("/auth-log", d.authLog)
 		r.Post("/login-pause/resume", d.resumeLogins)
+		r.Get("/status", d.adminStatus)
+		r.Get("/logs", d.adminLogs)
+		r.Post("/shutdown", d.shutdown)
 		if d.Remote != nil {
 			r.Get("/remote", d.remoteStatus)
 			r.Post("/remote", d.configureRemote)

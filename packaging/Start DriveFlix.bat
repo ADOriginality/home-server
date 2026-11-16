@@ -1,6 +1,4 @@
 @echo off
-REM Starts DriveFlix from this folder and opens it in your browser.
+REM Starts DriveFlix from this folder. DriveFlix opens your browser itself.
 cd /d "%~dp0"
-start "" "%~dp0DriveFlix.exe"
-timeout /t 2 /nobreak >nul
-start "" "http://127.0.0.1:8484/"
+start "DriveFlix" "%~dp0DriveFlix.exe"

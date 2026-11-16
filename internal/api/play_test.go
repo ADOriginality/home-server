@@ -213,3 +213,23 @@ func TestDownloadsRespectPermissionAndResume(t *testing.T) {
 		t.Fatalf("viewer without downloads got a link: %d", res.Code)
 	}
 }
+
+func TestAdminStatusAndShutdown(t *testing.T) {
+	h, _ := setupPlay(t)
+	req := httptest.NewRequest("PUT", "/progress/1", strings.NewReader(`{"position_s":5,"duration_s":100}`))
+	req.RemoteAddr = local
+	req.Header.Set("X-Requested-With", "x")
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	rec := do(h, "GET", "/admin/status", local, nil)
+	body := rec.Body.String()
+	if rec.Code != 200 || !strings.Contains(body, `"total_bytes"`) || !strings.Contains(body, `"label":"Up Show S1 E1"`) {
+		t.Fatalf("status: %d %s", rec.Code, body)
+	}
+	if rec := do(h, "GET", "/admin/logs", local, nil); rec.Code != 200 {
+		t.Fatalf("logs: %d", rec.Code)
+	}
+	// Shutdown is wired by main; without it the endpoint says so.
+	if rec := do(h, "POST", "/admin/shutdown", local, map[string]string{"X-Requested-With": "x"}); rec.Code != http.StatusNotImplemented {
+		t.Fatalf("shutdown: %d", rec.Code)
+	}
+}
