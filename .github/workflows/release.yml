@@ -1,17 +1,22 @@
 # Builds and tests DriveFlix on a real Windows machine.
 #
-# Every push and pull request: run Go and web tests on windows-latest, build
-# DriveFlix.exe, assemble the drive folder with ffmpeg, zip it, then unzip the
-# zip into a fresh folder, mount it under two different drive letters with
-# `subst`, and check /api/v1/health from each.
+# Every push to a working branch: run Go and web tests on windows-latest,
+# build DriveFlix.exe, assemble the drive folder with ffmpeg, zip it, then
+# unzip the zip into a fresh folder, mount it under two different drive
+# letters with `subst`, and check /api/v1/health from each.
 #
-# Pushes to main additionally publish DriveFlix-drive.zip as a GitHub Release.
+# Runs on main (merges, or started by hand) publish DriveFlix-drive.zip as a
+# GitHub Release. They skip the unit tests, which already passed on the
+# branch before the merge, but still run the Windows smoke test.
+#
+# Speed: no separate pull request runs (the branch push already covers the
+# same commit), ffmpeg is cached per week, and GOFLAGS=-trimpath lets the
+# tests and the release build share compiled packages.
 name: build-and-release
 
 on:
   push:
     branches: ["**"]
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -29,6 +34,9 @@ env:
   FFMPEG_URL: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-gpl-8.1.zip
   FFMPEG_SHA256: ""
   PORT: "8484"
+  # Same flags for tests and the release build, so compiled packages
+  # (Tailscale and SQLite are big) are built once and reused.
+  GOFLAGS: -trimpath
 
 jobs:
   windows:
@@ -58,12 +66,25 @@ jobs:
         run: cd web && npm ci
 
       - name: Web tests
+        if: github.ref != 'refs/heads/main'
         run: cd web && npm test
 
       - name: Build web UI
         run: cd web && npm run build
 
+      - name: ffmpeg cache key
+        id: ffkey
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore cached ffmpeg
+        id: ffcache
+        uses: actions/cache@v4
+        with:
+          path: ffmpeg-bin
+          key: ffmpeg-${{ hashFiles('.github/workflows/release.yml') }}-${{ steps.ffkey.outputs.week }}
+
       - name: Download ffmpeg
+        if: steps.ffcache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -81,14 +102,24 @@ jobs:
           Copy-Item (Join-Path $bin.FullName 'ffprobe.exe') $dest
           $license = Get-ChildItem ffmpeg-extract -Recurse -File -Filter LICENSE.txt | Select-Object -First 1
           if ($license) { Copy-Item $license.FullName (Join-Path $dest 'ffmpeg-LICENSE.txt') }
+          $hash | Out-File -FilePath (Join-Path $dest 'ffmpeg-zip.sha256') -Encoding ascii -NoNewline
+
+      - name: ffmpeg details
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dest = 'ffmpeg-bin'
           $ver = (& "$dest/ffmpeg.exe" -hide_banner -version | Select-Object -First 1)
+          $hash = Get-Content (Join-Path $dest 'ffmpeg-zip.sha256') -Raw
           Write-Host $ver
+          Write-Host "ffmpeg.zip sha256: $hash"
           "FFMPEG_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "FFMPEG_HASH=$hash" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           # Let the Go tests (library gate test) use the bundled ffmpeg.
           "DRIVEFLIX_TEST_FFMPEG_DIR=$((Resolve-Path $dest).Path)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Go vet and tests (on Windows)
+        if: github.ref != 'refs/heads/main'
         run: |
           go vet ./...
           go test -v -run 'Gate|FFprobe' ./internal/library/
@@ -99,7 +130,8 @@ jobs:
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
           ./scripts/build.sh
-          cp ffmpeg-bin/* dist/drive/DriveFlix/bin/
+          cp ffmpeg-bin/ffmpeg.exe ffmpeg-bin/ffprobe.exe dist/drive/DriveFlix/bin/
+          if [ -f ffmpeg-bin/ffmpeg-LICENSE.txt ]; then cp ffmpeg-bin/ffmpeg-LICENSE.txt dist/drive/DriveFlix/bin/; fi
 
       - name: Zip drive folder
         run: |
@@ -173,7 +205,7 @@ jobs:
           retention-days: 14
 
       - name: Publish GitHub Release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.ver.outputs.version }}
