@@ -135,3 +135,31 @@ Checks:
 - [ ] Unplug the network cable or turn off Wi-Fi on the PC, restart
       DriveFlix: posters still show.
 - [ ] Never share your TMDB key; it lives only in `config\` on the drive.
+
+## Phase 3: Accounts and sign in
+
+Checked automatically in the cloud: Argon2id hashing, password rules, first
+run setup only from the PC itself and only once, sessions (12 hours, or 30
+days with "remember this device", sliding), sign out, lockout after 5 wrong
+passwords (15 minutes, doubling each time, capped at 24 hours), 5 failed
+attempts per minute per device, the 1 hour pause after 50 failed sign ins
+across all accounts (the PC itself can still sign in), audit log, viewer
+blocked from admin pages, CSRF guard, and every library page needing a
+session.
+
+Checks:
+- [ ] After updating `DriveFlix.exe`, open DriveFlix on the PC. It asks you
+      to create the admin account. Pick a password of 12+ characters (a short
+      sentence is easiest to remember).
+- [ ] Under **Accounts**, add the family account. Sign in as them on your
+      phone (with `bind_lan: true`, see Phase 1 notes): they see the welcome
+      page but not Server status, Library or Accounts.
+- [ ] On the phone, type the family password wrong 5 times: the page shows
+      the account is locked with a countdown. On the PC, **Accounts** shows
+      "locked" and **Unlock** clears it.
+- [ ] `data\logs\auth.log` lists the attempts; **Show sign in history** on
+      the PC shows the same.
+- [ ] **Change your password** works, and other devices get signed out.
+- [ ] Remember: a phone on the home network must use the PC's address (for
+      example `http://192.168.1.50:8484`), and the first account can only
+      be created on the PC itself.

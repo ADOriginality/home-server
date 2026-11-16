@@ -1,3 +1,5 @@
+import { get, post } from "./api";
+
 export interface Job {
   id: number;
   type: string;
@@ -58,52 +60,26 @@ export interface TMDBResult {
   overview?: string;
 }
 
-async function getJSON<T>(url: string): Promise<T> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(await errorText(res));
-  return (await res.json()) as T;
-}
+export const fetchSummary = () => get<LibrarySummary>("/api/v1/admin/library");
 
-async function errorText(res: Response): Promise<string> {
-  try {
-    const body = (await res.json()) as { error?: { message?: string } };
-    return body.error?.message ?? `Server returned ${res.status}`;
-  } catch {
-    return `Server returned ${res.status}`;
-  }
-}
-
-export const fetchSummary = () => getJSON<LibrarySummary>("/api/v1/library/summary");
-
-export const fetchTitles = () =>
-  getJSON<{ titles: TitleItem[] }>("/api/v1/titles").then((r) => r.titles);
-
-async function postJSON(url: string, body?: unknown): Promise<Response> {
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "X-Requested-With": "DriveFlix", "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  if (!res.ok && res.status !== 409) throw new Error(await errorText(res));
-  return res;
-}
+export const fetchTitles = () => get<{ titles: TitleItem[] }>("/api/v1/titles").then((r) => r.titles);
 
 export async function searchTMDB(kind: string, q: string, year?: number): Promise<TMDBResult[]> {
   const params = new URLSearchParams({ kind, q });
   if (year) params.set("year", String(year));
-  const r = await getJSON<{ results: TMDBResult[] }>(`/api/v1/admin/metadata/search?${params}`);
+  const r = await get<{ results: TMDBResult[] }>(`/api/v1/admin/metadata/search?${params}`);
   return r.results;
 }
 
 export const fixMatch = (titleId: number, tmdbId: number) =>
-  postJSON(`/api/v1/admin/titles/${titleId}/match`, { tmdb_id: tmdbId }).then(() => undefined);
+  post<unknown>(`/api/v1/admin/titles/${titleId}/match`, { tmdb_id: tmdbId }).then(() => undefined);
 
 export async function startScan(): Promise<void> {
-  const res = await fetch("/api/v1/admin/scan", {
-    method: "POST",
-    headers: { "X-Requested-With": "DriveFlix" },
-  });
-  if (!res.ok && res.status !== 409) throw new Error(await errorText(res));
+  try {
+    await post<unknown>("/api/v1/admin/scan");
+  } catch (e) {
+    if (!(e instanceof Error && "status" in e && (e as { status: number }).status === 409)) throw e;
+  }
 }
 
 /** Short label for a title in the status list, e.g. "Up (2009)". */

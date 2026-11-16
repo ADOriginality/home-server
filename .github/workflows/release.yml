@@ -135,14 +135,13 @@ jobs:
               if ($health.status -ne 'ok') { throw "health status $($health.status)" }
               if (-not $health.ffmpeg -or -not $health.ffprobe) { throw "ffmpeg/ffprobe not found in bin" }
               if ($health.schema_version -lt 1) { throw "migrations did not run" }
-              # The startup scan should finish quickly on the empty sample drive.
-              $lib = $null
-              for ($i = 0; $i -lt 40; $i++) {
-                $lib = Invoke-RestMethod "http://127.0.0.1:$env:PORT/api/v1/library/summary"
-                if ($lib.last_scan -and $lib.last_scan.status -ne 'running') { break }
-                Start-Sleep -Milliseconds 250
-              }
-              if (-not $lib.last_scan -or $lib.last_scan.status -ne 'done') { throw "startup library scan did not finish: $($lib | ConvertTo-Json -Compress -Depth 5)" }
+              # Fresh drive: the first run setup screen must be offered, and
+              # the library must not be readable without signing in.
+              $st = Invoke-RestMethod "http://127.0.0.1:$env:PORT/api/v1/auth/status"
+              if (-not $st.setup_needed) { throw "setup_needed should be true on a fresh drive" }
+              $code = 0
+              try { Invoke-WebRequest "http://127.0.0.1:$env:PORT/api/v1/titles" -UseBasicParsing | Out-Null } catch { $code = $_.Exception.Response.StatusCode.value__ }
+              if ($code -ne 401) { throw "titles readable without signing in (status $code)" }
               $page = Invoke-WebRequest "http://127.0.0.1:$env:PORT/" -UseBasicParsing
               if ($page.Content -notmatch 'DriveFlix') { throw "UI not served" }
               if ($sw.ElapsedMilliseconds -gt 10000) { throw "startup took over 10 seconds" }
@@ -162,6 +161,8 @@ jobs:
           $cfg = Join-Path $stage 'DriveFlix\config\driveflix.yaml'
           if (-not (Test-Path $cfg)) { throw "config was not created on the drive" }
           if ((Get-Content $cfg -Raw) -match '[A-Za-z]:\\') { throw "config contains an absolute drive path" }
+          $log = Get-Content (Join-Path $stage 'DriveFlix\data\logs\driveflix.log') -Raw
+          if ($log -notmatch 'library scan finished') { throw "startup library scan did not run" }
           Write-Host "Drive letter smoke test passed."
 
       - uses: actions/upload-artifact@v5

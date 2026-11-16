@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/adoriginality/home-server/internal/auth"
 	"github.com/adoriginality/home-server/internal/config"
 	"github.com/adoriginality/home-server/internal/db"
 	"github.com/adoriginality/home-server/internal/library"
@@ -36,8 +38,43 @@ func newLibraryAPI(t *testing.T) (http.Handler, *library.Scanner, config.Paths) 
 	d.Migrate(context.Background())
 	s := &library.Scanner{DB: d, Paths: paths, Movies: "Media/Movies", Shows: "Media/Shows", Prober: stubProber{}}
 	t.Cleanup(s.Wait)
-	h := Router(Deps{Version: "t", Started: time.Now(), DB: d, Paths: paths, Library: s, AppCtx: context.Background()})
+	a := auth.NewService(d, slog.New(slog.DiscardHandler), nil)
+	if _, err := a.Setup(context.Background(), "anthony", adminPW); err != nil {
+		t.Fatal(err)
+	}
+	raw := Router(Deps{Version: "t", Started: time.Now(), DB: d, Paths: paths, Library: s, Auth: a, AppCtx: context.Background()})
+	cookie := signIn(t, raw, "anthony", adminPW)
+	// Requests in these tests act as the signed in admin unless they set
+	// their own Cookie header.
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Cookie") == "" {
+			r.AddCookie(cookie)
+		}
+		raw.ServeHTTP(w, r)
+	})
 	return h, s, paths
+}
+
+const adminPW = "correct-giraffe-lamp-42"
+
+func signIn(t *testing.T, h http.Handler, user, pw string) *http.Cookie {
+	t.Helper()
+	body := `{"username":"` + user + `","password":"` + pw + `"}`
+	req := httptest.NewRequest("POST", "/auth/login", strings.NewReader(body))
+	req.RemoteAddr = local
+	req.Header.Set("X-Requested-With", "test")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("sign in %s: %d %s", user, rec.Code, rec.Body)
+	}
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == SessionCookie {
+			return c
+		}
+	}
+	t.Fatal("no session cookie")
+	return nil
 }
 
 func do(h http.Handler, method, target, remote string, hdr map[string]string) *httptest.ResponseRecorder {
@@ -65,7 +102,7 @@ func TestScanEndpointAndLibraryReads(t *testing.T) {
 	}
 	s.Wait()
 
-	rec = do(h, "GET", "/library/summary", local, nil)
+	rec = do(h, "GET", "/admin/library", local, nil)
 	var sum library.Summary
 	json.Unmarshal(rec.Body.Bytes(), &sum)
 	if sum.Movies != 1 || sum.LastScan == nil || sum.LastScan.Status != "done" {
@@ -96,18 +133,6 @@ func TestScanEndpointAndLibraryReads(t *testing.T) {
 	rec = do(h, "GET", "/admin/jobs", local, nil)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"status":"done"`) {
 		t.Fatalf("jobs %d %s", rec.Code, rec.Body)
-	}
-}
-
-func TestAdminRoutesAreLocalOnly(t *testing.T) {
-	h, _, _ := newLibraryAPI(t)
-	for _, remote := range []string{"192.168.1.20:4000", "100.101.102.103:443", "[2001:db8::1]:80"} {
-		if rec := do(h, "GET", "/admin/jobs", remote, nil); rec.Code != http.StatusForbidden {
-			t.Errorf("%s: %d", remote, rec.Code)
-		}
-	}
-	if rec := do(h, "GET", "/admin/jobs", "[::1]:80", nil); rec.Code != 200 {
-		t.Errorf("ipv6 loopback refused: %d", rec.Code)
 	}
 }
 
@@ -191,7 +216,7 @@ func TestMetadataEndpointsNeedKey(t *testing.T) {
 	if rec := do(h, "POST", "/admin/metadata/refresh", local, hdr); rec.Code != http.StatusPreconditionFailed {
 		t.Fatalf("refresh: %d", rec.Code)
 	}
-	rec := do(h, "GET", "/library/summary", local, nil)
+	rec := do(h, "GET", "/admin/library", local, nil)
 	if !strings.Contains(rec.Body.String(), `"tmdb_configured":false`) {
 		t.Fatalf("summary: %s", rec.Body)
 	}

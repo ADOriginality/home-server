@@ -1,0 +1,11 @@
+import { get, patch, post } from "./api";
+import type { Attempt, User } from "./auth";
+
+export const listUsers = () => get<{ users: User[] }>("/api/v1/admin/users").then((r) => r.users);
+export const createViewer = (username: string, password: string, can_download: boolean) =>
+  post<{ user: User }>("/api/v1/admin/users", { username, password, can_download });
+export const updateUser = (id: number, p: Partial<{ username: string; password: string; disabled: boolean; can_download: boolean; unlock: boolean }>) =>
+  patch<{ user: User }>(`/api/v1/admin/users/${id}`, p);
+export const revokeSessions = (id: number) => post<void>(`/api/v1/admin/users/${id}/revoke-sessions`);
+export const fetchAuthLog = () => get<{ attempts: Attempt[]; login_paused_until?: string }>("/api/v1/admin/auth-log");
+export const resumeLogins = () => post<void>("/api/v1/admin/login-pause/resume");
