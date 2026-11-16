@@ -42,6 +42,12 @@ func (f *fakeTMDB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/search/movie":
 		switch q.Get("query") {
+		case "Beauty and the Beast":
+			j(map[string]any{"results": []any{
+				map[string]any{"id": 321612, "title": "Beauty and the Beast", "release_date": "2017-03-16"},
+				map[string]any{"id": 10020, "title": "Beauty and the Beast", "release_date": "1991-11-13"},
+				map[string]any{"id": 77777, "title": "Beauty and the Beast: The Enchanted Christmas", "release_date": "1997-11-11"},
+			}})
 		case "The Matrix":
 			if y := q.Get("year"); y != "" && y != "1999" {
 				j(map[string]any{"results": []any{}})
@@ -66,6 +72,10 @@ func (f *fakeTMDB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"poster_path": "/matrix.jpg", "backdrop_path": "/matrix-bg.jpg",
 			"genres":  []any{map[string]any{"name": "Action"}, map[string]any{"name": "Science Fiction"}},
 			"credits": map[string]any{"cast": []any{map[string]any{"name": "Keanu Reeves", "character": "Neo"}}}})
+	case "/movie/321612":
+		j(map[string]any{"id": 321612, "title": "Beauty and the Beast", "release_date": "2017-03-16", "runtime": 129, "overview": "Live action."})
+	case "/movie/10020":
+		j(map[string]any{"id": 10020, "title": "Beauty and the Beast", "release_date": "1991-11-13", "runtime": 84, "overview": "Animated."})
 	case "/movie/949":
 		j(map[string]any{"id": 949, "title": "Heat", "release_date": "1995-12-15", "overview": "Cops and robbers.", "poster_path": "/heat.jpg"})
 	case "/tv/100":
@@ -321,5 +331,29 @@ func TestSearchPicksExactYear(t *testing.T) {
 	got, err := e.w.match(context.Background(), pendingTitle{kind: "movie", name: "The Matrix", year: 1999})
 	if err != nil || got != 603 {
 		t.Fatalf("got %d %v (want 603, not the sequel listed first)", got, err)
+	}
+}
+
+func TestSameNameMoviePickedByRuntime(t *testing.T) {
+	e := newEnv(t)
+	id := e.title("movie", "Beauty and the Beast", 0, 0)
+	if _, err := e.db.Exec(`INSERT INTO media_files (title_id, rel_path, size, mtime, duration_s, added_at, updated_at)
+		VALUES (?, 'Media/Movies/Beauty and the Beast/Beauty and the Beast.mp4', 1, 1, 5050, 'now', 'now')`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.w.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.str(`SELECT tmdb_id || '|' || overview FROM titles WHERE id = ?`, id); got != "10020|Animated." {
+		t.Fatalf("picked %s, want the 84 minute animated film", got)
+	}
+}
+
+func TestSameNameWithoutFileFallsBackToTopResult(t *testing.T) {
+	e := newEnv(t)
+	id := e.title("movie", "Beauty and the Beast", 0, 0)
+	e.w.Run(context.Background())
+	if got := e.str(`SELECT tmdb_id FROM titles WHERE id = ?`, id); got != "321612" {
+		t.Fatalf("got %s", got)
 	}
 }

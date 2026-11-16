@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"os"
 	"path"
@@ -173,8 +174,55 @@ func (w *Worker) match(ctx context.Context, t pendingTitle) (int, error) {
 				break
 			}
 		}
+		return best.ID, nil
+	}
+	// No year on the folder. If several movies share the exact name (for
+	// example Beauty and the Beast 1991 and 2017), pick the one whose
+	// running time is closest to the file on the drive.
+	if t.kind == "movie" {
+		if id, ok := w.closestRuntime(ctx, t.id, t.name, results); ok {
+			return id, nil
+		}
 	}
 	return best.ID, nil
+}
+
+// closestRuntime compares same-named candidates' runtimes with the
+// title's longest main file. It returns false when it cannot decide.
+func (w *Worker) closestRuntime(ctx context.Context, titleID int64, name string, results []SearchResult) (int, bool) {
+	var same []SearchResult
+	for _, r := range results {
+		if strings.EqualFold(strings.TrimSpace(r.Name), strings.TrimSpace(name)) {
+			same = append(same, r)
+		}
+	}
+	if len(same) < 2 {
+		return 0, false
+	}
+	if len(same) > 5 {
+		same = same[:5]
+	}
+	var dur float64
+	if err := w.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(duration_s), 0) FROM media_files
+		WHERE title_id = ? AND is_extra = 0`, titleID).Scan(&dur); err != nil || dur < 600 {
+		return 0, false
+	}
+	fileMin := dur / 60
+	bestID, bestDiff := 0, math.MaxFloat64
+	for _, r := range same {
+		d, err := w.Client.Details(ctx, "movie", r.ID)
+		if err != nil || d.RuntimeMin == 0 {
+			continue
+		}
+		if diff := math.Abs(float64(d.RuntimeMin) - fileMin); diff < bestDiff {
+			bestID, bestDiff = r.ID, diff
+		}
+	}
+	// Trust it only if the closest film is within 15 minutes.
+	if bestID == 0 || bestDiff > 15 {
+		return 0, false
+	}
+	return bestID, true
 }
 
 // update fetches and stores metadata for one title, returning the number of

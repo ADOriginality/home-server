@@ -3,6 +3,8 @@ import { errorMessage } from "../api";
 import { PlayIcon, ProgressBar, WideArt } from "../Cards";
 import { fetchTitle, setWatched, wideArt, type Episode, type TitleDetail } from "../catalog";
 import DownloadButton from "../DownloadButton";
+import FixMatch from "../FixMatch";
+import { useUser } from "../userContext";
 import { formatTime, fraction } from "../player";
 import { Link, navigate } from "../router";
 
@@ -10,6 +12,7 @@ export default function TitlePage({ id }: { id: number }) {
   const [t, setT] = useState<TitleDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [season, setSeason] = useState<number | null>(null);
+  const user = useUser();
 
   const load = () =>
     fetchTitle(id).then(
@@ -100,6 +103,12 @@ export default function TitlePage({ id }: { id: number }) {
                 </button>
                 {t.kind === "movie" && t.play && <DownloadButton fileId={t.play.file_id} titleId={t.id} label={t.name} />}
               </div>
+              {user?.role === "admin" && (
+                <div className="mt-4 max-w-md text-sm">
+                  <p className="mb-1 text-zinc-500">Wrong poster or description? Pick the right one:</p>
+                  <FixMatch title={t} onDone={() => void load()} />
+                </div>
+              )}
               {t.cast && t.cast.length > 0 && (
                 <p className="mt-4 text-sm text-zinc-400">
                   <span className="text-zinc-500">Cast: </span>
