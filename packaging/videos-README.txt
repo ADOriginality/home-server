@@ -1,15 +1,25 @@
-Put other videos here, such as lessons or clips. Each folder is a
-collection and shows up as one tile, with its videos played in name order:
+Put other videos here, such as lessons or clips.
 
-  Woodworking\001 - Sharpening a chisel.mp4
-  Woodworking\002 - Dovetails.mp4
+Categories and collections
+--------------------------
+The first folder is the category (History, Math, Science, Nature, Fitness
+and so on). Folders inside a category are collections, and each collection
+shows up as one tile. Videos play in name order.
+
+  Science\Space\001 - The Planets.mp4
+  Science\Space\002 - The Moon.mp4
+  Science\Volcanoes.mp4                (loose videos make a "Science" tile)
+  Fitness\Morning Stretch\001 - Day 1.mp4
+
+The Videos page has a button for each category.
 
 Kids
 ----
-Anything inside the Kids folder is safe for kids accounts:
+Anything inside the Kids folder is safe for kids accounts. Inside Kids the
+same rule applies, first folder is the category:
 
-  Kids\Sign Language\001 - Colors.mp4
-  Kids\Sign Language\002 - Animals.mp4
+  Kids\Math\Counting\001 - One to Ten.mp4
+  Kids\Sign Language\Colors\001 - Red.mp4
 
 Videos outside Kids are hidden from kids accounts unless you choose
 "Always allow for kids" on the collection's page in DriveFlix.

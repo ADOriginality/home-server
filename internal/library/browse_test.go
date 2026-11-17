@@ -149,7 +149,7 @@ func TestBrowseSearchAndSort(t *testing.T) {
 	check(BrowseQuery{Q: "first signs"}, "Baby Signing Time") // episode name
 	check(BrowseQuery{Q: "100%"})                             // LIKE wildcards are escaped
 	check(BrowseQuery{Sort: "rating"}, "Heat", "Baby Signing Time", "Up")
-	genres, _ := f.s.Genres(ctx, false)
+	genres, _ := f.s.Genres(ctx, false, "")
 	if len(genres) != 3 || genres[0] != "Family" {
 		t.Fatalf("genres %v", genres)
 	}

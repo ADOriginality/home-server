@@ -131,8 +131,8 @@ export default function SettingsPanel() {
 
       <div className="mt-6 border-t border-zinc-800 pt-5 text-zinc-400">
         <h3 className="mb-1 font-semibold text-zinc-200">Videos folder</h3>
-        Clips such as lessons go in <code className="text-zinc-200">{s.videos_folder || "Media\\Videos"}</code>, one folder per collection. Put kid-safe ones
-        in the <code className="text-zinc-200">Kids</code> folder inside it.
+        Clips such as lessons go in <code className="text-zinc-200">{s.videos_folder || "Media\\Videos"}</code>, with a folder per category (Science, History) and a folder per
+        collection inside it. Put kid-safe ones in the <code className="text-zinc-200">Kids</code> folder inside it.
       </div>
     </Card>
   );
