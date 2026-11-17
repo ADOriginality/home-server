@@ -191,8 +191,11 @@ func run(args []string, console io.Writer) (stopReason string, err error) {
 		log.Info("no TMDB API key in config; posters and descriptions are off (frame grabs are used instead)")
 	}
 	thumbs := &library.Thumbnailer{S: scanner}
+	saver := &library.SaverCopier{S: scanner}
+	saver.Off.Store(!cfg.DataSaver.Copies)
 	if _, err := os.Stat(paths.Tool("ffmpeg")); err == nil {
 		thumbs.FFmpeg = paths.Tool("ffmpeg")
+		saver.FFmpeg = paths.Tool("ffmpeg")
 	}
 	// After every scan: grab frames from new videos for tiles, then fetch
 	// TMDB posters and descriptions for new or stale titles.
@@ -205,8 +208,11 @@ func run(args []string, console io.Writer) (stopReason string, err error) {
 				log.Warn("could not start metadata update", "err", err)
 			}
 		}
+		// Small copies for mobile data run last, slowly, in the background.
+		saver.Start(appCtx)
 	}
 	defer meta.Wait()
+	defer saver.Wait()
 	if err := scanner.MarkInterrupted(ctx); err != nil {
 		log.Warn("could not tidy old jobs", "err", err)
 	}
@@ -239,7 +245,7 @@ func run(args []string, console io.Writer) (stopReason string, err error) {
 		Log: log,
 		API: api.Deps{
 			Version: version, Started: started, DB: database, Paths: paths,
-			Library: scanner, Metadata: meta, AppCtx: appCtx,
+			Library: scanner, Metadata: meta, AppCtx: appCtx, Saver: saver,
 			Auth: authSvc, Signer: auth.NewSigner(mediaKey), Remote: rc,
 			RecoveredFrom: recoveredFrom,
 			Config:        cfg,

@@ -41,12 +41,21 @@ func (d Deps) downloadLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tok := d.Signer.Sign(u.ID, fmt.Sprintf("download:%d", id))
-	WriteJSON(w, http.StatusOK, map[string]any{
+	out := map[string]any{
 		"url":      fmt.Sprintf("/api/v1/download/%d?t=%s", id, tok),
 		"filename": downloadName(pf),
 		"size":     pf.Size,
 		"playable": strings.HasSuffix(strings.ToLower(pf.RelPath), ".mp4") || strings.HasSuffix(strings.ToLower(pf.RelPath), ".m4v"),
-	})
+	}
+	// The data saver copy is a third the size or less: better for phones.
+	if cp, ok := d.Library.SaverCopy(r.Context(), id); ok && !cp.Original {
+		out["saver"] = map[string]any{
+			"url":      fmt.Sprintf("/api/v1/download/%d?q=saver&t=%s", id, tok),
+			"filename": strings.TrimSuffix(downloadName(pf), path.Ext(downloadName(pf))) + " (data saver).mp4",
+			"size":     cp.Size,
+		}
+	}
+	WriteJSON(w, http.StatusOK, out)
 }
 
 // download serves the original file as an attachment. Range requests let
@@ -70,6 +79,13 @@ func (d Deps) download(w http.ResponseWriter, r *http.Request) {
 	if err != nil || d.kidsBlocked(r, u, id) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
 		return
+	}
+	if r.URL.Query().Get("q") == "saver" {
+		if cp, ok := d.Library.SaverCopy(r.Context(), id); ok && !cp.Original {
+			name := strings.TrimSuffix(downloadName(pf), path.Ext(downloadName(pf))) + " (data saver).mp4"
+			d.serveFile(w, r, cp.Abs, "video/mp4", name)
+			return
+		}
 	}
 	d.serveMedia(w, r, pf, downloadName(pf))
 }

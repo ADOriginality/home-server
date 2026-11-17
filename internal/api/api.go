@@ -26,6 +26,7 @@ type Deps struct {
 	Paths    config.Paths
 	Library  *library.Scanner
 	Metadata *metadata.Worker
+	Saver    *library.SaverCopier // data saver copies; may be nil
 	Auth     *auth.Service
 	Signer   *auth.Signer
 	Remote   RemoteControl
@@ -108,6 +109,7 @@ func Router(d Deps) http.Handler {
 		r.Get("/status", d.adminStatus)
 		r.Get("/settings", d.getSettings)
 		r.Patch("/settings", d.updateSettings)
+		r.Post("/saver/delete", d.deleteSaverCopies)
 		r.Get("/logs", d.adminLogs)
 		r.Post("/shutdown", d.shutdown)
 		if d.Remote != nil {

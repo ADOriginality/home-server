@@ -6,7 +6,9 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
+	"unicode"
 )
 
 // KindVideo is a clip in the Videos section (YouTube downloads, home
@@ -120,4 +122,96 @@ func sidecarImage(abs string) string {
 		}
 	}
 	return ""
+}
+
+// naturalLess compares names the way people count: numbers inside them
+// are compared by value, so "Day 2" sorts before "Day 10". Case is
+// ignored.
+func naturalLess(a, b string) bool {
+	ra, rb := []rune(strings.ToLower(a)), []rune(strings.ToLower(b))
+	i, j := 0, 0
+	for i < len(ra) && j < len(rb) {
+		if unicode.IsDigit(ra[i]) && unicode.IsDigit(rb[j]) {
+			si, sj := i, j
+			for i < len(ra) && unicode.IsDigit(ra[i]) {
+				i++
+			}
+			for j < len(rb) && unicode.IsDigit(rb[j]) {
+				j++
+			}
+			na := strings.TrimLeft(string(ra[si:i]), "0")
+			nb := strings.TrimLeft(string(rb[sj:j]), "0")
+			if len(na) != len(nb) {
+				return len(na) < len(nb)
+			}
+			if na != nb {
+				return na < nb
+			}
+			continue
+		}
+		if ra[i] != rb[j] {
+			return ra[i] < rb[j]
+		}
+		i++
+		j++
+	}
+	return len(ra)-i < len(rb)-j
+}
+
+var tailSeps = []string{" _ ", " | ", " - ", ": "}
+
+// videoTails finds, for each collection of three or more videos, a series
+// name every file name ends with, such as "BREATH - A 30 Day Yoga Journey"
+// in "Day 1 - Invite _ BREATH - A 30 Day Yoga Journey".
+func videoTails(found []foundFile) map[string]string {
+	byColl := map[string][]string{}
+	for _, f := range found {
+		if f.kind == KindVideo {
+			v := ParseVideo(f.inLib)
+			byColl[v.CollectionKey] = append(byColl[v.CollectionKey], v.Title)
+		}
+	}
+	out := map[string]string{}
+	for k, titles := range byColl {
+		if len(titles) < 3 {
+			continue
+		}
+		sort.Strings(titles)
+		common := titles[0]
+		for _, t := range titles[1:] {
+			n := 0
+			for n < len(common) && n < len(t) && common[len(common)-1-n] == t[len(t)-1-n] {
+				n++
+			}
+			common = common[len(common)-n:]
+		}
+		// Cut at the first separator so only whole words are dropped.
+		best := -1
+		for _, sep := range tailSeps[:2] {
+			if i := strings.Index(common, sep); i >= 0 && (best < 0 || i < best) {
+				best = i + len(sep)
+			}
+		}
+		if best < 0 {
+			continue
+		}
+		tail := strings.TrimSpace(common[best:])
+		if len([]rune(tail)) >= 6 {
+			out[k] = tail
+		}
+	}
+	return out
+}
+
+// trimTail drops a shared series name from the end of a video's name.
+func trimTail(name, tail string) string {
+	if tail == "" {
+		return name
+	}
+	for _, sep := range tailSeps {
+		if rest, ok := strings.CutSuffix(name, sep+tail); ok && strings.TrimSpace(rest) != "" {
+			return strings.TrimSpace(rest)
+		}
+	}
+	return name
 }

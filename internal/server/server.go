@@ -27,6 +27,10 @@ func New(o Options) http.Handler {
 	r.Use(middleware.Recoverer)
 	r.Use(securityHeaders)
 	r.Use(requestLogger(o.Log))
+	// Squeeze text (pages, scripts, API answers, subtitles) for slow and
+	// metered connections. Video is already compressed and passes through.
+	r.Use(middleware.Compress(5, "text/html", "text/css", "text/javascript", "application/javascript",
+		"application/json", "text/vtt", "image/svg+xml", "application/manifest+json"))
 
 	r.Mount("/api/v1", api.Router(o.API))
 	r.Handle("/*", uiHandler(o.UI))

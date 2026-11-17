@@ -16,8 +16,11 @@ type Config struct {
 	Server  ServerConfig  `yaml:"server"`
 	Library LibraryConfig `yaml:"library"`
 	TMDB    TMDBConfig    `yaml:"tmdb"`
-	Remote  RemoteConfig  `yaml:"remote"`
-	Log     LogConfig     `yaml:"log"`
+	// DataSaver makes small copies of each video for watching away from
+	// home or on mobile data.
+	DataSaver DataSaverConfig `yaml:"data_saver"`
+	Remote    RemoteConfig    `yaml:"remote"`
+	Log       LogConfig       `yaml:"log"`
 }
 
 type ServerConfig struct {
@@ -36,6 +39,11 @@ type LibraryConfig struct {
 	// RescanMinutes is how often the library is rescanned. 0 turns
 	// automatic rescans off (a scan still runs at startup).
 	RescanMinutes int `yaml:"rescan_minutes"`
+}
+
+type DataSaverConfig struct {
+	// Copies turns the background copy maker on (the default).
+	Copies bool `yaml:"copies"`
 }
 
 type TMDBConfig struct {
@@ -59,10 +67,11 @@ type LogConfig struct {
 // Default returns the settings used on first run.
 func Default() Config {
 	return Config{
-		Server:  ServerConfig{Port: 8484},
-		Library: LibraryConfig{Movies: "Media/Movies", Shows: "Media/Shows", Videos: "Media/Videos", RescanMinutes: 30},
-		Remote:  RemoteConfig{Enabled: false, Hostname: "driveflix"},
-		Log:     LogConfig{Level: "info"},
+		Server:    ServerConfig{Port: 8484},
+		Library:   LibraryConfig{Movies: "Media/Movies", Shows: "Media/Shows", Videos: "Media/Videos", RescanMinutes: 30},
+		Remote:    RemoteConfig{Enabled: false, Hostname: "driveflix"},
+		DataSaver: DataSaverConfig{Copies: true},
+		Log:       LogConfig{Level: "info"},
 	}
 }
 

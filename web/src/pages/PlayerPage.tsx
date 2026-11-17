@@ -3,7 +3,7 @@ import { errorMessage } from "../api";
 import { PlayIcon } from "../Cards";
 import { fetchPlayback, saveProgress, type Playback } from "../catalog";
 import { attachStream } from "../hls";
-import { detectCaps, formatTime, keyAction, loadPrefs, pickSubtitle, savePrefs, shouldSave, showNextCard, SPEEDS } from "../player";
+import { detectCaps, formatTime, keyAction, loadPrefs, netInfo, pickSource, pickSubtitle, savePrefs, shouldSave, showNextCard, SPEEDS, type Quality } from "../player";
 import { navigate } from "../router";
 import { useUser } from "../userContext";
 
@@ -19,14 +19,16 @@ const pipSupported = typeof document !== "undefined" && "pictureInPictureEnabled
 export default function PlayerPage({ fileId }: { fileId: number }) {
   const [pb, setPb] = useState<Playback | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [askResume, setAskResume] = useState(false);
+  // Shown for a few seconds after resuming, Netflix style.
+  const [startOver, setStartOver] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
   const [captions, setCaptions] = useState<string>("off");
-  const [menu, setMenu] = useState<"" | "subs" | "speed">("");
+  const [menu, setMenu] = useState<"" | "subs" | "speed" | "quality">("");
+  const [quality, setQuality] = useState<Quality>(() => loadPrefs().quality);
   const [speed, setSpeed] = useState(1);
   const kids = !!useUser()?.kids;
   const [controls, setControls] = useState(true);
@@ -34,6 +36,12 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
   const video = useRef<FsVideo>(null);
   const box = useRef<HTMLDivElement>(null);
   const lastSaved = useRef<number | null>(null);
+  // Where to jump once the browser knows the video's length. Setting
+  // currentTime earlier is ignored by iPhones and some Android browsers.
+  const pendingSeek = useRef(0);
+  // Last known position, kept outside the video element so leaving the
+  // page can still save it after React has removed the element.
+  const pos = useRef({ t: 0, d: 0 });
   const hideTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
@@ -45,7 +53,9 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
       (p) => {
         if (!live) return;
         setPb(p);
-        setAskResume(p.resume_s > 0);
+        pendingSeek.current = p.resume_s > 0 ? p.resume_s : 0;
+        pos.current = { t: p.resume_s, d: p.file.duration_s };
+        setStartOver(p.resume_s > 0);
         setCaptions(pickSubtitle(p.subtitles, loadPrefs().subtitles));
       },
       (e) => live && setError(errorMessage(e)),
@@ -55,23 +65,55 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
     };
   }, [fileId]);
 
+  const source = pb ? pickSource(pb, quality, netInfo()) : { url: undefined, saver: false };
+
   // Attach the stream (direct file, or HLS for converted playback).
   useEffect(() => {
     const v = video.current;
-    if (!v || !pb?.url) return;
-    return attachStream(v, pb.url, pb.mode !== "direct", (msg) => setError(msg));
-  }, [pb]);
+    if (!v || !pb || !source.url) return;
+    return attachStream(v, source.url, pb.mode !== "direct", (msg) => setError(msg));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pb, source.url]);
+
+  // Switching quality keeps the spot and keeps playing.
+  const chooseQuality = (q: Quality) => {
+    const v = video.current;
+    if (v && v.currentTime > 1) pendingSeek.current = v.currentTime;
+    setQuality(q);
+    savePrefs({ quality: q });
+    setMenu("");
+  };
 
   const save = useCallback(
     (keepalive = false) => {
       const v = video.current;
-      if (!v || !pb || !(v.currentTime > 0)) return;
-      lastSaved.current = v.currentTime;
-      const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : pb.file.duration_s;
-      void saveProgress(pb.file.id, v.currentTime, dur, keepalive).catch(() => undefined);
+      if (v && v.currentTime > 0 && pendingSeek.current === 0) {
+        pos.current = { t: v.currentTime, d: Number.isFinite(v.duration) && v.duration > 0 ? v.duration : pos.current.d };
+      }
+      const { t, d } = pos.current;
+      // Nothing played yet, or the resume jump has not happened: keep the
+      // saved spot instead of overwriting it with 0.
+      if (!pb || !(t > 0) || t === lastSaved.current) return;
+      lastSaved.current = t;
+      void saveProgress(pb.file.id, t, d || pb.file.duration_s, keepalive).catch(() => undefined);
     },
     [pb],
   );
+
+  // Jump to the resume point as soon as the browser can seek.
+  const applySeek = useCallback(() => {
+    const v = video.current;
+    const target = pendingSeek.current;
+    if (!v || target <= 0 || v.readyState < 1) return;
+    if (Math.abs(v.currentTime - target) > 2) v.currentTime = target;
+    else pendingSeek.current = 0;
+  }, []);
+
+  useEffect(() => {
+    if (!startOver) return;
+    const id = window.setTimeout(() => setStartOver(false), 10000);
+    return () => window.clearTimeout(id);
+  }, [startOver]);
 
   // Save when leaving the page or closing the tab.
   useEffect(() => {
@@ -211,7 +253,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
   }
   if (!pb) return <div className="min-h-dvh bg-black" />;
 
-  if (!pb.url) {
+  if (!source.url) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-black p-8 text-center text-zinc-200">
         <h1 className="text-xl font-semibold">{pb.label}</h1>
@@ -240,8 +282,8 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
         className="size-full"
         poster={pb.file.thumb_url ?? pb.file.backdrop_url}
         playsInline
-        autoPlay={!askResume}
-        preload="auto"
+        autoPlay
+        preload="metadata"
         onClick={toggle}
         onPlay={() => {
           setPlaying(true);
@@ -253,13 +295,23 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
           save();
         }}
         onWaiting={() => setBuffering(true)}
-        onPlaying={() => setBuffering(false)}
+        onPlaying={() => {
+          setBuffering(false);
+          applySeek();
+        }}
         onCanPlay={() => setBuffering(false)}
-        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || pb.file.duration_s)}
+        onLoadedMetadata={(e) => {
+          setDuration(e.currentTarget.duration || pb.file.duration_s);
+          applySeek();
+        }}
+        onSeeked={applySeek}
         onDurationChange={(e) => Number.isFinite(e.currentTarget.duration) && setDuration(e.currentTarget.duration)}
         onTimeUpdate={(e) => {
           const t = e.currentTarget.currentTime;
           setTime(t);
+          if (pendingSeek.current > 0) return;
+          const d = e.currentTarget.duration;
+          pos.current = { t, d: Number.isFinite(d) && d > 0 ? d : pos.current.d };
           if (shouldSave(lastSaved.current, t)) save();
         }}
         onVolumeChange={(e) => {
@@ -278,45 +330,38 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
         ))}
       </video>
 
-      {buffering && !askResume && (
+      {buffering && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div className="size-14 rounded-full border-4 border-white/20 border-t-white motion-safe:animate-spin" />
         </div>
       )}
 
-      {askResume && (
-        <div className="absolute inset-0 flex items-center justify-center bg-black/70">
-          <div className="space-y-3 text-center">
-            <p className="text-lg font-semibold">{pb.label}</p>
-            <button
-              type="button"
-              autoFocus
-              className="flex min-h-12 w-64 items-center justify-center gap-2 rounded-md bg-white font-semibold text-black"
-              onClick={() => {
-                setAskResume(false);
-                if (video.current) {
-                  video.current.currentTime = pb.resume_s;
-                  void video.current.play().catch(() => undefined);
-                }
-              }}
-            >
-              <PlayIcon className="size-5" /> Resume from {formatTime(pb.resume_s)}
-            </button>
-            <button
-              type="button"
-              className="min-h-12 w-64 rounded-md bg-zinc-700 font-semibold"
-              onClick={() => {
-                setAskResume(false);
-                if (video.current) {
-                  video.current.currentTime = 0;
-                  void video.current.play().catch(() => undefined);
-                }
-              }}
-            >
-              Start over
-            </button>
-          </div>
-        </div>
+      {startOver && pb.resume_s > 0 && (
+        <button
+          type="button"
+          onClick={() => {
+            pendingSeek.current = 0;
+            setStartOver(false);
+            if (video.current) {
+              video.current.currentTime = 0;
+              void video.current.play().catch(() => undefined);
+            }
+          }}
+          className="absolute top-20 left-1/2 z-30 -translate-x-1/2 rounded-full bg-black/70 px-5 py-2.5 text-sm font-semibold ring-1 ring-white/30 backdrop-blur hover:bg-black/90"
+        >
+          Resumed from {formatTime(pb.resume_s)}. Start over
+        </button>
+      )}
+
+      {!playing && !buffering && (
+        <button
+          type="button"
+          aria-label="Play"
+          onClick={toggle}
+          className="absolute top-1/2 left-1/2 z-30 flex size-20 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 ring-2 ring-white/80 hover:bg-black/80 sm:size-24"
+        >
+          <PlayIcon className="ml-1 size-10 text-white" />
+        </button>
       )}
 
       {nextCard && pb.next && (
@@ -338,6 +383,11 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
             </svg>
           </button>
           <h1 className="truncate font-semibold">{pb.label}</h1>
+          {source.saver && (
+            <span className="shrink-0 rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-semibold text-zinc-200" title="Playing the smaller 480p copy">
+              Data saver
+            </span>
+          )}
         </div>
 
         <div className="bg-gradient-to-t from-black/90 to-transparent p-3 sm:p-5">
@@ -418,6 +468,41 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
                 )}
               </div>
             )}
+            {!kids && pb.saver_url && pb.url && pb.saver_url !== pb.url && (
+              <div className="relative">
+                <CtrlButton label="Quality" onClick={() => setMenu(menu === "quality" ? "" : "quality")} active={source.saver}>
+                  <path
+                    d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm7.4-2.5a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.3 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1L11 21h4l.3-2.9a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5z"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                  />
+                </CtrlButton>
+                {menu === "quality" && (
+                  <ul className="absolute right-0 bottom-12 w-72 overflow-hidden rounded-lg bg-zinc-900 text-sm ring-1 ring-zinc-700">
+                    {(
+                      [
+                        ["auto", "Auto", pb.at_home ? "Full quality at home, data saver away" : "Data saver while away from home"],
+                        ["original", "Full quality", pb.original_mb_per_hour ? `About ${mbh(pb.original_mb_per_hour)} an hour` : ""],
+                        ["saver", "Data saver", pb.saver_mb_per_hour ? `480p, about ${mbh(pb.saver_mb_per_hour)} an hour` : "480p"],
+                      ] as [Quality, string, string][]
+                    ).map(([q, label, hint]) => (
+                      <li key={q}>
+                        <button
+                          type="button"
+                          onClick={() => chooseQuality(q)}
+                          className={`block min-h-12 w-full px-4 py-2 text-left hover:bg-zinc-800 ${quality === q ? "font-semibold text-white" : "text-zinc-300"}`}
+                        >
+                          {quality === q ? "✓ " : ""}
+                          {label}
+                          {hint && <span className="block text-xs font-normal text-zinc-500">{hint}</span>}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
             {!kids && (
               <div className="relative">
                 <button
@@ -485,4 +570,8 @@ function CtrlButton({ label, onClick, children, active, big }: { label: string; 
       </svg>
     </button>
   );
+}
+
+function mbh(mb: number): string {
+  return mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${Math.round(mb / 10) * 10 || mb} MB`;
 }

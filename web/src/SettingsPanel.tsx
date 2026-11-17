@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { fetchSettings, saveSettings, type Settings } from "./admin";
+import { deleteSaverCopies, fetchSettings, saveSettings, type Settings } from "./admin";
 import { errorMessage } from "./api";
+import { formatBytes } from "./offline";
 import { Button, Card } from "./ui";
 
 export default function SettingsPanel() {
@@ -18,6 +19,13 @@ export default function SettingsPanel() {
   useEffect(() => {
     fetchSettings().then(show, (e) => setError(errorMessage(e)));
   }, []);
+  // Keep the copy progress fresh while copies are being made.
+  const running = !!s?.saver?.running;
+  useEffect(() => {
+    if (!running) return;
+    const id = window.setInterval(() => fetchSettings().then(show, () => undefined), 10000);
+    return () => window.clearInterval(id);
+  }, [running]);
 
   const save = async (p: Parameters<typeof saveSettings>[0], done: string) => {
     setBusy(true);
@@ -81,6 +89,64 @@ export default function SettingsPanel() {
           )}
         </div>
       </form>
+
+      <div className="mt-6 space-y-2 border-t border-zinc-800 pt-5">
+        <h3 className="font-semibold text-zinc-200">Data saver</h3>
+        <label className="flex min-h-11 items-start gap-3 text-zinc-300">
+          <input
+            type="checkbox"
+            checked={s.saver_copies}
+            disabled={busy}
+            onChange={(e) => void save({ saver_copies: e.target.checked }, e.target.checked ? "Data saver copies turned on." : "Data saver copies paused.")}
+            className="mt-3 size-5 accent-red-600"
+          />
+          <span className="pt-2.5">
+            Make a smaller copy of each video for watching away from home
+            <span className="block text-sm text-zinc-500">
+              480p at about 450 MB an hour instead of 1.5 GB or more. Away from home DriveFlix plays these automatically, and anyone can switch in
+              the player. This PC makes them slowly in the background, newest videos first.
+            </span>
+          </span>
+        </label>
+        {s.saver && (
+          <div className="rounded-lg bg-zinc-800/50 p-3 text-zinc-400">
+            <p>
+              {s.saver.ready} ready, {s.saver.waiting} to go{s.saver.failed ? `, ${s.saver.failed} could not be made (see the log)` : ""}. Using{" "}
+              {formatBytes(s.saver.size_bytes)} on the drive.
+            </p>
+            {s.saver.running && s.saver.total > 0 && (
+              <p className="mt-1 text-zinc-300">
+                Working on {s.saver.current || "a video"} ({s.saver.done + 1} of {s.saver.total})
+              </p>
+            )}
+            {s.saver.size_bytes > 0 && (
+              <Button
+                type="button"
+                variant="danger"
+                className="mt-3"
+                disabled={busy}
+                onClick={() => {
+                  if (!confirm("Delete all data saver copies? They are made again later if copies stay turned on.")) return;
+                  setBusy(true);
+                  deleteSaverCopies().then(
+                    (v) => {
+                      show(v);
+                      setBusy(false);
+                      setNote("Copies deleted.");
+                    },
+                    (e) => {
+                      setBusy(false);
+                      setError(errorMessage(e));
+                    },
+                  );
+                }}
+              >
+                Delete copies to free space
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
 
       <div className="mt-6 space-y-2 border-t border-zinc-800 pt-5">
         <h3 className="font-semibold text-zinc-200">Watching on your home Wi-Fi</h3>

@@ -3,9 +3,12 @@ package library
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 func kidsLibrary(t *testing.T) *fixture {
@@ -231,5 +234,91 @@ func TestVideoCategories(t *testing.T) {
 	d, _ := f.s.GetTitle(ctx, space)
 	if len(d.Genres) != 1 || d.Genres[0] != "Science" || len(d.Seasons[0].Episodes) != 2 {
 		t.Fatalf("space %+v", d)
+	}
+}
+
+func TestNaturalVideoOrderAndSeriesName(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	for _, d := range []string{"1 - Invite", "10 - Connect", "2 - Arrive", "30 - Begin", "3 - Anchor"} {
+		f.write("Media/Videos/Yoga With Adriene/Breath/Day "+d+" _ BREATH - A 30 Day Yoga Journey.mp4", d)
+	}
+	f.s.Videos = "Media/Videos"
+	f.scan()
+	var id int64
+	f.db.QueryRow(`SELECT id FROM titles WHERE name = 'Breath'`).Scan(&id)
+	d, _ := f.s.GetTitle(ctx, id)
+	var got []string
+	for _, e := range d.Seasons[0].Episodes {
+		got = append(got, e.Name)
+	}
+	want := "Day 1 - Invite,Day 2 - Arrive,Day 3 - Anchor,Day 10 - Connect,Day 30 - Begin"
+	if strings.Join(got, ",") != want {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestNaturalLess(t *testing.T) {
+	in := []string{"Day 10", "day 2", "Day 1", "Day 02b", "Episode", "Day 100", "Day 9"}
+	sort.Slice(in, func(i, j int) bool { return naturalLess(in[i], in[j]) })
+	if strings.Join(in, ",") != "Day 1,day 2,Day 02b,Day 9,Day 10,Day 100,Episode" {
+		t.Fatalf("got %v", in)
+	}
+}
+
+func TestSaverCopies(t *testing.T) {
+	ff, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("no ffmpeg")
+	}
+	f := newFixture(t)
+	ctx := context.Background()
+	dir := filepath.Join(f.paths.Root, "Media/Movies/Big (2020)")
+	os.MkdirAll(dir, 0o755)
+	src := filepath.Join(dir, "Big (2020).mp4")
+	cmd := exec.Command(ff, "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=24:duration=4",
+		"-f", "lavfi", "-i", "sine=duration=4", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "5", "-c:a", "aac", "-shortest", src)
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("make source: %v %s", err, b)
+	}
+	f.s.Prober = FFprobe{Path: strings.TrimSuffix(ff, "ffmpeg") + "ffprobe"}
+	f.scan()
+	var id int64
+	f.db.QueryRow(`SELECT id FROM media_files`).Scan(&id)
+	c := &SaverCopier{S: f.s, FFmpeg: ff}
+	if _, err := c.run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cp, ok := f.s.SaverCopy(ctx, id)
+	if !ok || cp.Original || cp.Size <= 0 {
+		t.Fatalf("copy %+v %v", cp, ok)
+	}
+	fi, _ := os.Stat(src)
+	if cp.Size >= fi.Size() {
+		t.Fatalf("copy %d not smaller than %d", cp.Size, fi.Size())
+	}
+	// Changing the source invalidates the copy.
+	os.Chtimes(src, time.Now().Add(time.Hour), time.Now().Add(time.Hour))
+	f.scan()
+	if _, ok := f.s.SaverCopy(ctx, id); ok {
+		t.Fatal("stale copy still offered")
+	}
+	if st := c.Status(ctx); st.Waiting != 1 {
+		t.Fatalf("status %+v", st)
+	}
+	if err := c.DeleteAll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if ents, _ := os.ReadDir(f.paths.Saver); len(ents) != 0 {
+		t.Fatalf("files left: %v", ents)
+	}
+}
+
+func TestLightEnough(t *testing.T) {
+	if !lightEnough(400<<20, 3600, 480) { // ~0.9 Mbps 480p
+		t.Fatal("light file not recognized")
+	}
+	if lightEnough(3<<30, 3600, 1080) {
+		t.Fatal("heavy file treated as light")
 	}
 }

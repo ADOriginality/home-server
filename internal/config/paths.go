@@ -22,6 +22,7 @@ type Paths struct {
 	Data       string
 	DB         string
 	Images     string
+	Saver      string // data saver copies (data/saver)
 	Subtitles  string
 	Transcode  string
 	Logs       string
@@ -75,6 +76,7 @@ func NewPaths(root string) Paths {
 		Data:       data,
 		DB:         filepath.Join(data, "driveflix.db"),
 		Images:     filepath.Join(data, "images"),
+		Saver:      filepath.Join(data, "saver"),
 		Subtitles:  filepath.Join(data, "subtitles"),
 		Transcode:  filepath.Join(data, "transcode"),
 		Logs:       filepath.Join(data, "logs"),
@@ -90,7 +92,7 @@ func NewPaths(root string) Paths {
 // folders inside Root.
 func (p Paths) EnsureLayout(c *Config) error {
 	dirs := []string{
-		p.Bin, p.ConfigDir, p.Data, p.Images, p.Subtitles, p.Transcode,
+		p.Bin, p.ConfigDir, p.Data, p.Images, p.Saver, p.Subtitles, p.Transcode,
 		p.Logs, p.Backups, p.Media, p.Rips, p.Tools,
 	}
 	if c != nil {

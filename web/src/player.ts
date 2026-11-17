@@ -85,17 +85,22 @@ export interface PlayerPrefs {
   muted: boolean;
   /** Subtitle language last picked ("" = a track with no language), or "off". */
   subtitles: string;
+  /** Picture quality: auto saves data away from home. */
+  quality: Quality;
 }
 
+export type Quality = "auto" | "original" | "saver";
+
 const PREFS_KEY = "driveflix.player";
-export const defaultPrefs: PlayerPrefs = { volume: 1, muted: false, subtitles: "off" };
+export const defaultPrefs: PlayerPrefs = { volume: 1, muted: false, subtitles: "off", quality: "auto" };
 
 export function loadPrefs(store: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): PlayerPrefs {
   try {
     const raw = JSON.parse(store?.getItem(PREFS_KEY) ?? "null") as Partial<PlayerPrefs> | null;
     if (!raw || typeof raw !== "object") return { ...defaultPrefs };
     const volume = typeof raw.volume === "number" && raw.volume >= 0 && raw.volume <= 1 ? raw.volume : 1;
-    return { volume, muted: raw.muted === true, subtitles: typeof raw.subtitles === "string" ? raw.subtitles : "off" };
+    const quality: Quality = raw.quality === "original" || raw.quality === "saver" ? raw.quality : "auto";
+    return { volume, muted: raw.muted === true, subtitles: typeof raw.subtitles === "string" ? raw.subtitles : "off", quality };
   } catch {
     return { ...defaultPrefs };
   }
@@ -122,3 +127,30 @@ export function pickSubtitle(subs: { id: string; language?: string; forced?: boo
 }
 
 export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+
+/** What the network looks like, from navigator.connection where browsers share it. */
+export interface NetInfo {
+  saveData?: boolean;
+  type?: string;
+}
+
+export function netInfo(): NetInfo {
+  const c = (navigator as Navigator & { connection?: { saveData?: boolean; type?: string } }).connection;
+  return { saveData: c?.saveData, type: c?.type };
+}
+
+/**
+ * Picks the video to play. Auto uses the data saver copy away from home,
+ * on mobile data or with the phone's data saver on, and full quality at
+ * home. Without a copy, the original is the only choice.
+ */
+export function pickSource(
+  pb: { url?: string; saver_url?: string; at_home: boolean },
+  quality: Quality,
+  net: NetInfo = {},
+): { url?: string; saver: boolean } {
+  if (!pb.saver_url) return { url: pb.url, saver: false };
+  if (!pb.url) return { url: pb.saver_url, saver: true };
+  const saver = quality === "saver" || (quality === "auto" && (!pb.at_home || !!net.saveData || net.type === "cellular"));
+  return saver ? { url: pb.saver_url, saver: true } : { url: pb.url, saver: false };
+}

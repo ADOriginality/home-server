@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectCaps, formatTime, fraction, keyAction, loadPrefs, pickSubtitle, savePrefs, shouldSave, showNextCard } from "./player";
+import { detectCaps, formatTime, fraction, keyAction, loadPrefs, pickSource, pickSubtitle, savePrefs, shouldSave, showNextCard } from "./player";
 import { matchPath } from "./router";
 
 describe("player helpers", () => {
@@ -67,14 +67,14 @@ describe("player preferences", () => {
 
   it("remembers volume and subtitles, ignoring junk", () => {
     const store = memory();
-    expect(loadPrefs(store)).toEqual({ volume: 1, muted: false, subtitles: "off" });
+    expect(loadPrefs(store)).toEqual({ volume: 1, muted: false, subtitles: "off", quality: "auto" });
     savePrefs({ volume: 0.4 }, store);
     savePrefs({ subtitles: "en" }, store);
-    expect(loadPrefs(store)).toEqual({ volume: 0.4, muted: false, subtitles: "en" });
+    expect(loadPrefs(store)).toEqual({ volume: 0.4, muted: false, subtitles: "en", quality: "auto" });
     store.setItem("driveflix.player", "{not json");
     expect(loadPrefs(store).volume).toBe(1);
     store.setItem("driveflix.player", JSON.stringify({ volume: 7, muted: "yes" }));
-    expect(loadPrefs(store)).toEqual({ volume: 1, muted: false, subtitles: "off" });
+    expect(loadPrefs(store)).toEqual({ volume: 1, muted: false, subtitles: "off", quality: "auto" });
   });
 
   it("works when storage throws", () => {
@@ -101,5 +101,21 @@ describe("player preferences", () => {
     expect(pickSubtitle(subs, "fr")).toBe("x0");
     expect(pickSubtitle(subs, "off")).toBe("x0");
     expect(pickSubtitle([{ id: "x0", language: "en" }], "off")).toBe("off");
+  });
+});
+
+describe("data saver", () => {
+  const both = { url: "/full", saver_url: "/small", at_home: true };
+  it("saves data away from home and on mobile data", () => {
+    expect(pickSource(both, "auto")).toEqual({ url: "/full", saver: false });
+    expect(pickSource({ ...both, at_home: false }, "auto")).toEqual({ url: "/small", saver: true });
+    expect(pickSource(both, "auto", { type: "cellular" }).saver).toBe(true);
+    expect(pickSource(both, "auto", { saveData: true }).saver).toBe(true);
+  });
+  it("respects a manual choice and missing copies", () => {
+    expect(pickSource({ ...both, at_home: false }, "original").url).toBe("/full");
+    expect(pickSource(both, "saver").url).toBe("/small");
+    expect(pickSource({ url: "/full", at_home: false }, "saver")).toEqual({ url: "/full", saver: false });
+    expect(pickSource({ saver_url: "/small", at_home: true }, "original")).toEqual({ url: "/small", saver: true });
   });
 });

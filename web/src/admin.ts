@@ -49,8 +49,11 @@ export interface Settings {
   port: number;
   videos_folder: string;
   restart_needed: boolean;
+  saver_copies: boolean;
+  saver?: { running: boolean; done: number; total: number; current?: string; ready: number; waiting: number; failed: number; size_bytes: number };
 }
 
 export const fetchSettings = () => get<Settings>("/api/v1/admin/settings");
-export const saveSettings = (p: Partial<{ tmdb_key: string; bind_lan: boolean; rescan_minutes: number }>) =>
+export const saveSettings = (p: Partial<{ tmdb_key: string; bind_lan: boolean; rescan_minutes: number; saver_copies: boolean }>) =>
   patch<Settings>("/api/v1/admin/settings", p);
+export const deleteSaverCopies = () => post<Settings>("/api/v1/admin/saver/delete");
