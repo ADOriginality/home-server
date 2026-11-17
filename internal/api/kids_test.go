@@ -14,9 +14,10 @@ import (
 	"github.com/adoriginality/home-server/internal/config"
 )
 
-// A kids account only reaches kid-safe titles, even with a copied link or
-// a guessed file id.
-func TestKidsAccountIsFenced(t *testing.T) {
+// A kids profile only reaches kid-safe titles, even with a copied link or
+// a guessed file id, and cannot switch to a grown up profile without the
+// account password.
+func TestKidsProfileIsFenced(t *testing.T) {
 	h, s, paths := newLibraryAPI(t)
 	write := func(rel, body string) {
 		abs := filepath.Join(paths.Root, filepath.FromSlash(rel))
@@ -33,17 +34,34 @@ func TestKidsAccountIsFenced(t *testing.T) {
 	s.DB.QueryRow(`SELECT id FROM media_files WHERE rel_path LIKE '%Colors%'`).Scan(&kidsFile)
 	id := func(n int64) string { return strconv.FormatInt(n, 10) }
 
-	// Admin makes a kids account.
-	rec := asAdmin(h, "POST", "/admin/users", `{"username":"kiddo","password":"rainbow-sprinkles-42","kids":true,"can_download":true}`)
-	if rec.Code != 201 || !strings.Contains(rec.Body.String(), `"kids":true`) {
-		t.Fatalf("create kids user: %d %s", rec.Code, rec.Body)
+	// The grown up adds a kids profile, then hands the device over.
+	rec := asAdmin(h, "POST", "/profiles", `{"name":"Daughter","kids":true,"maturity":"little"}`)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"name":"Daughter"`) {
+		t.Fatalf("create kids profile: %d %s", rec.Code, rec.Body)
 	}
-	kid := signIn(t, h, "kiddo", "rainbow-sprinkles-42")
-
-	if rec := send(h, "GET", "/auth/me", local, "", kid); !strings.Contains(rec.Body.String(), `"kids":true`) {
-		t.Fatalf("me: %s", rec.Body)
+	var st struct {
+		Profiles []struct {
+			ID   int64
+			Name string
+			Kids bool
+		}
 	}
-	rec = send(h, "GET", "/titles", local, "", kid)
+	json.Unmarshal(rec.Body.Bytes(), &st)
+	var kidID, dadID int64
+	for _, p := range st.Profiles {
+		if p.Kids {
+			kidID = p.ID
+		} else {
+			dadID = p.ID
+		}
+	}
+	if rec := asAdmin(h, "POST", "/profiles/"+id(kidID)+"/select", `{}`); rec.Code != 200 {
+		t.Fatalf("select kids: %d %s", rec.Code, rec.Body)
+	}
+	if rec := asAdmin(h, "GET", "/auth/status", ""); !strings.Contains(rec.Body.String(), `"kids":true`) {
+		t.Fatalf("status: %s", rec.Body)
+	}
+	rec = asAdmin(h, "GET", "/titles", "")
 	if strings.Contains(rec.Body.String(), "Heat") || !strings.Contains(rec.Body.String(), "Ms Rachel") {
 		t.Fatalf("kids browse: %s", rec.Body)
 	}
@@ -53,33 +71,64 @@ func TestKidsAccountIsFenced(t *testing.T) {
 		"/media/" + id(heatFile) + "/download-link",
 		"/subs/" + id(heatFile) + "/x0.vtt",
 	} {
-		if rec := send(h, "GET", u, local, "", kid); rec.Code != http.StatusNotFound {
+		if rec := asAdmin(h, "GET", u, ""); rec.Code != http.StatusNotFound {
 			t.Errorf("kids reached %s: %d", u, rec.Code)
 		}
 	}
-	if rec := send(h, "POST", "/titles/"+id(heatTitle)+"/list", local, "", kid); rec.Code != http.StatusNotFound {
+	if rec := asAdmin(h, "POST", "/titles/"+id(heatTitle)+"/list", ""); rec.Code != http.StatusNotFound {
 		t.Errorf("kids added a grown up title to My List: %d", rec.Code)
 	}
-	if rec := send(h, "GET", "/media/"+id(kidsFile)+"/playback", local, "", kid); rec.Code != 200 {
+	if rec := asAdmin(h, "GET", "/media/"+id(kidsFile)+"/playback", ""); rec.Code != 200 {
 		t.Fatalf("kids video blocked: %d %s", rec.Code, rec.Body)
 	}
-
-	// The admin can allow one title for kids.
-	if rec := asAdmin(h, "POST", "/admin/titles/"+id(heatTitle)+"/kids", `{"kids":"allow"}`); rec.Code != 204 {
-		t.Fatalf("override: %d %s", rec.Code, rec.Body)
+	// A kids profile on the admin account cannot reach admin pages.
+	if rec := asAdmin(h, "GET", "/admin/users", ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("kid reached admin: %d", rec.Code)
 	}
-	if rec := send(h, "GET", "/media/"+id(heatFile)+"/playback", local, "", kid); rec.Code != 200 {
-		t.Fatalf("allowed title still blocked: %d", rec.Code)
+	// A kids profile cannot change profiles or kids rules.
+	if rec := asAdmin(h, "POST", "/profiles", `{"name":"Sneaky"}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("kid made a profile: %d", rec.Code)
 	}
-	if rec := asAdmin(h, "POST", "/admin/titles/"+id(heatTitle)+"/kids", `{"kids":"maybe"}`); rec.Code != 400 {
-		t.Fatalf("bad override: %d", rec.Code)
+	if rec := asAdmin(h, "POST", "/titles/"+id(heatTitle)+"/kids", `{"kids":"allow"}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("kid changed a rule: %d", rec.Code)
 	}
-	if rec := send(h, "POST", "/admin/titles/"+id(heatTitle)+"/kids", local, `{"kids":"allow"}`, kid); rec.Code != http.StatusForbidden {
-		t.Fatalf("kid changed an override: %d", rec.Code)
+	// Leaving the kids profile needs the account password.
+	if rec := asAdmin(h, "POST", "/profiles/"+id(dadID)+"/select", `{}`); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "need_password") {
+		t.Fatalf("left kids without password: %d %s", rec.Code, rec.Body)
 	}
-	// The admin account cannot become a kids account.
-	if rec := asAdmin(h, "PATCH", "/admin/users/1", `{"kids":true}`); rec.Code != 400 {
-		t.Fatalf("admin made kids: %d", rec.Code)
+	if rec := asAdmin(h, "POST", "/profiles/"+id(dadID)+"/select", `{"password":"wrong password here"}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("wrong password accepted: %d", rec.Code)
+	}
+	if rec := asAdmin(h, "POST", "/profiles/"+id(dadID)+"/select", `{"password":"`+adminPW+`"}`); rec.Code != 200 {
+		t.Fatalf("right password refused: %d %s", rec.Code, rec.Body)
+	}
+	// The grown up allows one title for the kids on this account.
+	if rec := asAdmin(h, "POST", "/titles/"+id(heatTitle)+"/kids", `{"kids":"allow"}`); rec.Code != 204 {
+		t.Fatalf("allow: %d %s", rec.Code, rec.Body)
+	}
+	if rec := asAdmin(h, "GET", "/titles/"+id(heatTitle), ""); !strings.Contains(rec.Body.String(), `"kids_override":"allow"`) {
+		t.Fatalf("rule not shown: %s", rec.Body)
+	}
+	// A PIN locks the grown up profile.
+	if rec := asAdmin(h, "PATCH", "/profiles/"+id(dadID), `{"pin":"12a4"}`); rec.Code != 400 {
+		t.Fatalf("bad pin accepted: %d", rec.Code)
+	}
+	if rec := asAdmin(h, "PATCH", "/profiles/"+id(dadID), `{"pin":"2468"}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"locked":true`) {
+		t.Fatalf("pin: %d %s", rec.Code, rec.Body)
+	}
+	asAdmin(h, "POST", "/profiles/"+id(kidID)+"/select", `{}`)
+	if rec := asAdmin(h, "POST", "/profiles/"+id(dadID)+"/select", `{"pin":"1111"}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("wrong pin accepted: %d", rec.Code)
+	}
+	if rec := asAdmin(h, "POST", "/profiles/"+id(dadID)+"/select", `{"pin":"2468"}`); rec.Code != 200 {
+		t.Fatalf("right pin refused: %d %s", rec.Code, rec.Body)
+	}
+	// The last grown up profile cannot be removed or made a kids profile.
+	if rec := asAdmin(h, "DELETE", "/profiles/"+id(dadID), ""); rec.Code != 400 {
+		t.Fatalf("deleted the last grown up: %d", rec.Code)
+	}
+	if rec := asAdmin(h, "PATCH", "/profiles/"+id(dadID), `{"kids":true}`); rec.Code != 400 {
+		t.Fatalf("made the last grown up a kid: %d", rec.Code)
 	}
 }
 

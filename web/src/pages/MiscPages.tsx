@@ -55,7 +55,7 @@ export function AccountPage({ me, onSignOut }: { me: User; onSignOut: () => void
     <Page title="Account">
       <Card title={me.username}>
         <p className="mb-4 text-zinc-400">{me.role === "admin" ? "Admin account" : me.kids ? "Kids account" : "Family account"}</p>
-        <button type="button" onClick={onSignOut} className="min-h-11 rounded-lg bg-zinc-800 px-4 font-semibold ring-1 ring-zinc-700 hover:bg-zinc-700">
+        <button type="button" onClick={onSignOut} className="min-h-11 glass-pill press px-5 font-semibold hover:bg-white/15">
           Sign out
         </button>
       </Card>

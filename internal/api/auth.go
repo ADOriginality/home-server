@@ -62,7 +62,7 @@ func requireUser(next http.Handler) http.Handler {
 	})
 }
 
-func requireAdmin(next http.Handler) http.Handler {
+func (d Deps) requireAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u, ok := CurrentUser(r.Context())
 		if !ok {
@@ -70,6 +70,11 @@ func requireAdmin(next http.Handler) http.Handler {
 			return
 		}
 		if !u.IsAdmin() {
+			WriteError(w, http.StatusForbidden, "forbidden", "only the admin can do that")
+			return
+		}
+		// A kids profile on the admin's account is still a kid.
+		if p, ok := d.Auth.SessionProfile(r.Context(), sessionToken(r.Context())); ok && p.Kids {
 			WriteError(w, http.StatusForbidden, "forbidden", "only the admin can do that")
 			return
 		}
@@ -137,6 +142,9 @@ type statusResponse struct {
 	// AdminHere is false on the public internet address, where admin
 	// changes are blocked; the UI hides them there.
 	AdminHere bool `json:"admin_here"`
+	// Profile is who this device is watching as; nil means the app shows
+	// "Who's watching?" first.
+	Profile *auth.Profile `json:"profile"`
 }
 
 // authStatus tells the UI whether to show setup, login or the app.
@@ -149,6 +157,18 @@ func (d Deps) authStatus(w http.ResponseWriter, r *http.Request) {
 	resp := statusResponse{SetupNeeded: need, SetupHere: need && isLocal(r), AdminHere: !viaPublic(r)}
 	if u, ok := CurrentUser(r.Context()); ok {
 		resp.User = &u
+		tok := sessionToken(r.Context())
+		p, ok := d.Auth.SessionProfile(r.Context(), tok)
+		if !ok {
+			// One unlocked profile: no need to ask.
+			if list, err := d.Auth.Profiles(r.Context(), u.ID); err == nil && len(list) == 1 && !list[0].Locked {
+				p, err = d.Auth.SelectProfile(r.Context(), tok, u, list[0].ID, "", "")
+				ok = err == nil
+			}
+		}
+		if ok {
+			resp.Profile = &p
+		}
 	}
 	if until := d.Auth.BreakerUntil(); !until.IsZero() {
 		resp.LoginPaused = until.UTC().Format(time.RFC3339)
@@ -280,7 +300,6 @@ func (d Deps) createUser(w http.ResponseWriter, r *http.Request) {
 		Username    string `json:"username"`
 		Password    string `json:"password"`
 		CanDownload *bool  `json:"can_download"`
-		Kids        bool   `json:"kids"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -290,12 +309,6 @@ func (d Deps) createUser(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeAuthError(w, err)
 		return
-	}
-	if body.Kids {
-		if u, err = d.Auth.UpdateUser(r.Context(), u.ID, auth.UserPatch{Kids: &body.Kids}); err != nil {
-			writeAuthError(w, err)
-			return
-		}
 	}
 	WriteJSON(w, http.StatusCreated, map[string]any{"user": u})
 }

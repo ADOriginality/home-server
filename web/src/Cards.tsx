@@ -59,7 +59,7 @@ function PosterCard({ title }: { title: Title }) {
   const h = placeholderHue(title.id);
   return (
     <Link to={`/title/${title.id}`} className="group block focus-visible:outline-none" aria-label={title.name}>
-      <div className="relative aspect-[2/3] overflow-hidden rounded-md bg-zinc-900 shadow-lg shadow-black/40 ring-1 ring-white/5 motion-safe:transition-transform motion-safe:duration-200 group-focus-visible:ring-2 group-focus-visible:ring-white motion-safe:group-hover:scale-[1.04]">
+      <div className="shine relative aspect-[2/3] overflow-hidden rounded-xl bg-zinc-900 shadow-[0_14px_30px_-12px_rgb(0_0_0/0.8)] ring-1 ring-white/10 motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:-translate-y-1 group-focus-visible:ring-2 group-focus-visible:ring-white motion-safe:group-hover:scale-[1.04]">
         {poster ? (
           <img src={poster} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} className="size-full object-cover" />
         ) : (
@@ -89,7 +89,7 @@ function WideCard({ title }: { title: Title }) {
   const art = wideArt(title);
   return (
     <Link to={`/title/${title.id}`} className="group block focus-visible:outline-none" aria-label={title.name}>
-      <div className="relative aspect-video overflow-hidden rounded-md bg-zinc-900 shadow-lg shadow-black/40 motion-safe:transition-transform motion-safe:duration-200 group-hover:z-10 group-focus-visible:ring-2 group-focus-visible:ring-white motion-safe:group-hover:scale-[1.04]">
+      <div className="shine relative aspect-video overflow-hidden rounded-xl bg-zinc-900 shadow-[0_14px_30px_-12px_rgb(0_0_0/0.8)] ring-1 ring-white/10 motion-safe:transition-transform motion-safe:duration-300 group-hover:z-10 group-focus-visible:ring-2 group-focus-visible:ring-white motion-safe:group-hover:scale-[1.04]">
         <WideArt src={art} id={title.id} name={title.name} />
         {art && (
           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-2.5 pt-8 pb-2">
@@ -115,10 +115,10 @@ export function ContinueCard({ item }: { item: ContinueItem }) {
   const art = item.kind === "movie" ? (item.backdrop_url ?? item.file_thumb_url) : (item.file_thumb_url ?? wideArt(item));
   return (
     <Link to={`/watch/${item.file_id}`} className="group block focus-visible:outline-none" aria-label={`Continue ${item.label}`}>
-      <div className="relative aspect-video overflow-hidden rounded-md bg-zinc-900 shadow-lg shadow-black/40 motion-safe:transition-transform motion-safe:duration-200 group-focus-visible:ring-2 group-focus-visible:ring-white motion-safe:group-hover:scale-[1.04]">
+      <div className="shine relative aspect-video overflow-hidden rounded-xl bg-zinc-900 shadow-[0_14px_30px_-12px_rgb(0_0_0/0.8)] ring-1 ring-white/10 motion-safe:transition-transform motion-safe:duration-300 group-focus-visible:ring-2 group-focus-visible:ring-white motion-safe:group-hover:scale-[1.04]">
         <WideArt src={art} id={item.id} name={item.name} />
         <div className="absolute inset-0 flex items-center justify-center">
-          <span className="flex size-12 items-center justify-center rounded-full border-2 border-white/90 bg-black/50 opacity-90 motion-safe:transition group-hover:scale-110 group-hover:bg-black/70">
+          <span className="glass-pill flex size-12 items-center justify-center opacity-95 motion-safe:transition group-hover:scale-110">
             <PlayIcon className="ml-0.5 size-5 text-white" />
           </span>
         </div>
@@ -146,13 +146,13 @@ export function Row({ title, children }: { title: string; children: ReactNode })
     const el = scroller.current;
     if (el) el.scrollBy({ left: dir * el.clientWidth * 0.85, behavior: "smooth" });
   };
-  const arrow = "absolute top-0 bottom-7 z-20 hidden w-[var(--gutter)] items-center justify-center bg-black/50 text-white opacity-0 motion-safe:transition-opacity group-hover/row:opacity-100 hover:bg-black/70 focus-visible:opacity-100 md:flex";
+  const arrow = "absolute top-1/2 z-20 hidden size-12 -translate-y-1/2 items-center justify-center rounded-full glass-pill text-white opacity-0 motion-safe:transition-opacity group-hover/row:opacity-100 hover:bg-black/70 focus-visible:opacity-100 md:flex";
   return (
     <section className="group/row relative mb-8 sm:mb-10">
-      <h2 className="gutter mb-2 text-base font-bold text-zinc-100 sm:text-lg lg:text-xl">{title}</h2>
+      <h2 className="gutter mb-2 text-lg font-bold tracking-tight text-zinc-100 sm:text-xl lg:text-2xl">{title}</h2>
       <div className="relative">
         {!atStart && (
-          <button type="button" aria-label={`Scroll ${title} left`} onClick={() => page(-1)} className={`${arrow} left-0 rounded-r-md`}>
+          <button type="button" aria-label={`Scroll ${title} left`} onClick={() => page(-1)} className={`${arrow} left-2`}>
             <Chevron dir="left" />
           </button>
         )}
@@ -165,7 +165,7 @@ export function Row({ title, children }: { title: string; children: ReactNode })
           <div aria-hidden className="w-[calc(var(--gutter)-var(--tile-gap))] flex-none" />
         </div>
         {!atEnd && (
-          <button type="button" aria-label={`Scroll ${title} right`} onClick={() => page(1)} className={`${arrow} right-0 rounded-l-md`}>
+          <button type="button" aria-label={`Scroll ${title} right`} onClick={() => page(1)} className={`${arrow} right-2`}>
             <Chevron dir="right" />
           </button>
         )}

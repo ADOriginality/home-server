@@ -26,8 +26,7 @@ func idParam(r *http.Request, name string) (int64, bool) {
 }
 
 func (d Deps) home(w http.ResponseWriter, r *http.Request) {
-	u, _ := CurrentUser(r.Context())
-	h, err := d.Library.HomeScreen(r.Context(), u.ID, u.Kids)
+	h, err := d.Library.HomeScreen(r.Context(), CurrentViewer(r.Context()))
 	if err != nil {
 		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
 		return
@@ -53,9 +52,7 @@ func (d Deps) browse(w http.ResponseWriter, r *http.Request) {
 		bq.Limit = n
 	}
 	bq.Offset = (page - 1) * bq.Limit
-	u, _ := CurrentUser(r.Context())
-	bq.Kids = u.Kids
-	list, total, err := d.Library.Browse(r.Context(), u.ID, bq)
+	list, total, err := d.Library.Browse(r.Context(), CurrentViewer(r.Context()), bq)
 	if err != nil {
 		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
 		return
@@ -64,13 +61,12 @@ func (d Deps) browse(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d Deps) genres(w http.ResponseWriter, r *http.Request) {
-	u, _ := CurrentUser(r.Context())
 	kind := r.URL.Query().Get("kind")
 	if kind != "" && kind != "movie" && kind != "show" && kind != "video" {
 		WriteError(w, http.StatusBadRequest, "bad_request", "kind must be movie, show or video")
 		return
 	}
-	g, err := d.Library.Genres(r.Context(), u.Kids, kind)
+	g, err := d.Library.Genres(r.Context(), CurrentViewer(r.Context()), kind)
 	if err != nil {
 		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
 		return
@@ -85,7 +81,7 @@ func (d Deps) userTitle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, _ := CurrentUser(r.Context())
-	t, err := d.Library.GetUserTitle(r.Context(), u.ID, id, u.Kids)
+	t, err := d.Library.GetUserTitle(r.Context(), CurrentViewer(r.Context()), id)
 	if errors.Is(err, library.ErrNotFound) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such title")
 		return
@@ -177,7 +173,8 @@ func (d Deps) playback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, _ := CurrentUser(r.Context())
-	if d.kidsBlocked(r, u, id) {
+	v := CurrentViewer(r.Context())
+	if d.kidsBlocked(r, v, id) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
 		return
 	}
@@ -198,7 +195,7 @@ func (d Deps) playback(w http.ResponseWriter, r *http.Request) {
 	if pf.DurationS > 0 {
 		out.OriginalMBh = int(float64(pf.Size) / pf.DurationS * 3600 / 1e6)
 	}
-	tok := d.Signer.Sign(u.ID, fmt.Sprintf("stream:%d", pf.ID))
+	tok := d.Signer.Sign(v.Profile, fmt.Sprintf("stream:%d", pf.ID))
 	if dec.Mode == stream.Direct {
 		out.URL = fmt.Sprintf("/api/v1/stream/%d?t=%s", pf.ID, tok)
 		out.MimeType = stream.ContentType(pf.RelPath)
@@ -220,7 +217,7 @@ func (d Deps) playback(w http.ResponseWriter, r *http.Request) {
 			out.Mode = stream.Direct
 		}
 	}
-	if prog, err := d.Library.ProgressFor(r.Context(), u.ID); err == nil {
+	if prog, err := d.Library.ProgressFor(r.Context(), v.Profile); err == nil {
 		if p, ok := prog[pf.ID]; ok && !p.Completed && p.PositionS > 30 {
 			out.ResumeS = p.PositionS
 		}
@@ -247,7 +244,7 @@ func (d Deps) playback(w http.ResponseWriter, r *http.Request) {
 		out.Subtitles = append(out.Subtitles, subtitleOut{ID: "e" + strconv.Itoa(st.Index), Label: label,
 			Language: st.Language, Forced: st.Forced, URL: fmt.Sprintf("/api/v1/subs/%d/e%d.vtt", pf.ID, st.Index)})
 	}
-	if next, err := d.Library.NextFile(r.Context(), pf.ID); err == nil && next > 0 && !d.kidsBlocked(r, u, next) {
+	if next, err := d.Library.NextFile(r.Context(), pf.ID); err == nil && next > 0 && !d.kidsBlocked(r, v, next) {
 		if np, err := d.Library.GetPlayFile(r.Context(), next); err == nil {
 			out.Next = &nextOut{FileID: next, Label: np.Label()}
 		}
@@ -258,26 +255,31 @@ func (d Deps) playback(w http.ResponseWriter, r *http.Request) {
 
 // kidsBlocked reports whether a kids account must not open a file. Errors
 // count as blocked so a database hiccup never leaks a grown up title.
-func (d Deps) kidsBlocked(r *http.Request, u auth.User, fileID int64) bool {
-	if !u.Kids {
+func (d Deps) kidsBlocked(r *http.Request, v library.Viewer, fileID int64) bool {
+	if !v.Kids {
 		return false
 	}
-	ok, err := d.Library.KidSafeFile(r.Context(), fileID)
+	ok, err := d.Library.KidSafeFile(r.Context(), v, fileID)
 	return err != nil || !ok
 }
 
-// verifyMediaToken checks a signed ?t= token and that its user may still
-// watch. Media requests carry the token instead of relying on the cookie.
-func (d Deps) verifyMediaToken(r *http.Request, scope string) (auth.User, error) {
-	uid, err := d.Signer.Verify(r.URL.Query().Get("t"), scope)
+// verifyMediaToken checks a signed ?t= token (made for a profile) and
+// that its account may still watch. Media requests carry the token
+// instead of relying on the cookie.
+func (d Deps) verifyMediaToken(r *http.Request, scope string) (auth.User, library.Viewer, error) {
+	pid, err := d.Signer.Verify(r.URL.Query().Get("t"), scope)
 	if err != nil {
-		return auth.User{}, err
+		return auth.User{}, library.Viewer{}, err
 	}
-	u, err := d.Auth.GetUser(r.Context(), uid)
+	p, err := d.Auth.GetProfile(r.Context(), pid)
+	if err != nil {
+		return auth.User{}, library.Viewer{}, auth.ErrBadMediaToken
+	}
+	u, err := d.Auth.GetUser(r.Context(), p.UserID)
 	if err != nil || u.Disabled {
-		return auth.User{}, auth.ErrBadMediaToken
+		return auth.User{}, library.Viewer{}, auth.ErrBadMediaToken
 	}
-	return u, nil
+	return u, viewerOf(u, p), nil
 }
 
 // streamFile serves a library file for direct play with Range support.
@@ -287,12 +289,12 @@ func (d Deps) streamFile(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, "bad_request", "invalid file id")
 		return
 	}
-	u, err := d.verifyMediaToken(r, fmt.Sprintf("stream:%d", id))
+	_, v, err := d.verifyMediaToken(r, fmt.Sprintf("stream:%d", id))
 	if err != nil {
 		WriteError(w, http.StatusForbidden, "bad_token", err.Error())
 		return
 	}
-	if d.kidsBlocked(r, u, id) {
+	if d.kidsBlocked(r, v, id) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
 		return
 	}
@@ -383,7 +385,7 @@ func (d Deps) subtitles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	track := strings.TrimSuffix(chi.URLParam(r, "track"), ".vtt")
-	if u, _ := CurrentUser(r.Context()); d.kidsBlocked(r, u, id) {
+	if d.kidsBlocked(r, CurrentViewer(r.Context()), id) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
 		return
 	}
@@ -455,12 +457,12 @@ func (d Deps) saveProgress(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	u, _ := CurrentUser(r.Context())
-	if d.kidsBlocked(r, u, id) {
+	v := CurrentViewer(r.Context())
+	if d.kidsBlocked(r, v, id) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
 		return
 	}
-	done, err := d.Library.SaveProgress(r.Context(), u.ID, id, body.PositionS, body.DurationS)
+	done, err := d.Library.SaveProgress(r.Context(), v.Profile, id, body.PositionS, body.DurationS)
 	if errors.Is(err, library.ErrNotFound) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
 		return
@@ -485,8 +487,12 @@ func (d Deps) setWatched(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	u, _ := CurrentUser(r.Context())
-	if err := d.Library.SetWatched(r.Context(), u.ID, id, body.FileID, body.Watched); err != nil {
+	v := CurrentViewer(r.Context())
+	if _, err := d.Library.GetUserTitle(r.Context(), v, id); err != nil {
+		WriteError(w, http.StatusNotFound, "not_found", "nothing to mark")
+		return
+	}
+	if err := d.Library.SetWatched(r.Context(), v.Profile, id, body.FileID, body.Watched); err != nil {
 		if errors.Is(err, library.ErrNotFound) {
 			WriteError(w, http.StatusNotFound, "not_found", "nothing to mark")
 			return
@@ -503,14 +509,14 @@ func (d Deps) setInList(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, "bad_request", "invalid title id")
 		return
 	}
-	u, _ := CurrentUser(r.Context())
-	if u.Kids {
-		if _, err := d.Library.GetUserTitle(r.Context(), u.ID, id, true); err != nil {
+	v := CurrentViewer(r.Context())
+	if v.Kids {
+		if _, err := d.Library.GetUserTitle(r.Context(), v, id); err != nil {
 			WriteError(w, http.StatusNotFound, "not_found", "no such title")
 			return
 		}
 	}
-	err := d.Library.SetInList(r.Context(), u.ID, id, r.Method != http.MethodDelete)
+	err := d.Library.SetInList(r.Context(), v.Profile, id, r.Method != http.MethodDelete)
 	if errors.Is(err, library.ErrNotFound) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such title")
 		return
@@ -522,12 +528,17 @@ func (d Deps) setInList(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// setKidsOverride lets the admin allow or hide one title for kids
-// accounts, whatever its rating says.
-func (d Deps) setKidsOverride(w http.ResponseWriter, r *http.Request) {
+// setKidsRule lets a grown up profile allow or hide one title for the
+// kids profiles on their account, whatever its rating says.
+func (d Deps) setKidsRule(w http.ResponseWriter, r *http.Request) {
 	id, ok := idParam(r, "id")
 	if !ok {
 		WriteError(w, http.StatusBadRequest, "bad_request", "invalid title id")
+		return
+	}
+	v := CurrentViewer(r.Context())
+	if v.Kids {
+		writeProfileError(w, auth.ErrNotGrownUp)
 		return
 	}
 	var body struct {
@@ -540,7 +551,7 @@ func (d Deps) setKidsOverride(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, "bad_request", "kids must be allow, deny or empty")
 		return
 	}
-	err := d.Library.SetKidsOverride(r.Context(), id, body.Kids)
+	err := d.Library.SetKidsRule(r.Context(), v.Account, id, body.Kids)
 	if errors.Is(err, library.ErrNotFound) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such title")
 		return
@@ -553,8 +564,7 @@ func (d Deps) setKidsOverride(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d Deps) myList(w http.ResponseWriter, r *http.Request) {
-	u, _ := CurrentUser(r.Context())
-	list, err := d.Library.MyList(r.Context(), u.ID, u.Kids)
+	list, err := d.Library.MyList(r.Context(), CurrentViewer(r.Context()))
 	if err != nil {
 		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
 		return

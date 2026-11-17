@@ -1,14 +1,17 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, errorMessage } from "./api";
 import { formatCountdown, login, secondsUntil, setup, type User } from "./auth";
+import { markIntroPlayed } from "./Intro";
 import { Button, Field, Logo } from "./ui";
 
-function Shell({ children }: { children: React.ReactNode }) {
+function Shell({ children, wide = false }: { children: React.ReactNode; wide?: boolean }) {
   return (
-    <main className="flex min-h-dvh items-center justify-center px-4 py-12 text-zinc-100">
-      <div className="w-full max-w-sm">
-        <Logo className="mb-8 text-center text-5xl" />
-        {children}
+    <main className="ambient relative flex min-h-dvh flex-col text-zinc-100">
+      <header className="gutter flex h-16 items-center sm:h-20">
+        <Logo className="text-2xl sm:text-3xl" />
+      </header>
+      <div className="flex flex-1 items-center justify-center px-4 pb-16">
+        <div className={`page-in w-full ${wide ? "max-w-4xl" : "max-w-sm"}`}>{children}</div>
       </div>
     </main>
   );
@@ -40,6 +43,7 @@ export function LoginScreen({ onSignedIn, pausedUntil }: { onSignedIn: (u: User)
     setError(null);
     try {
       const r = await login(username, password, remember);
+      markIntroPlayed(false); // play the intro on the way in
       onSignedIn(r.user);
     } catch (err) {
       setError(errorMessage(err));
@@ -52,12 +56,19 @@ export function LoginScreen({ onSignedIn, pausedUntil }: { onSignedIn: (u: User)
 
   return (
     <Shell>
-      <form onSubmit={submit} className="space-y-4 rounded-xl bg-zinc-900 p-6 ring-1 ring-zinc-800">
-        <h2 className="text-lg font-semibold">Sign in</h2>
-        <Field label="Username" autoComplete="username" value={username} onChange={(e) => {
+      <form onSubmit={submit} className="glass space-y-4 rounded-3xl p-6 sm:p-8">
+        <h2 className="text-2xl font-semibold">Sign in</h2>
+        <Field
+          label="Username"
+          autoComplete="username"
+          value={username}
+          onChange={(e) => {
             setUsername(e.target.value);
             if (!pausedUntil) setUntil(undefined);
-          }} required autoFocus />
+          }}
+          required
+          autoFocus
+        />
         <Field label="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         <label className="flex min-h-11 items-center gap-3 text-sm text-zinc-300">
           <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="size-5 accent-red-600" />
@@ -72,10 +83,13 @@ export function LoginScreen({ onSignedIn, pausedUntil }: { onSignedIn: (u: User)
         <Button type="submit" disabled={busy || left > 0} className="w-full">
           {busy ? "Signing in..." : "Sign in"}
         </Button>
+        <p className="text-center text-xs text-zinc-500">One sign in for the whole family. You pick who is watching next.</p>
       </form>
     </Shell>
   );
 }
+
+export { Shell as AuthShell };
 
 export function SetupScreen({ allowedHere, onDone }: { allowedHere: boolean; onDone: (u: User) => void }) {
   const [username, setUsername] = useState("");
@@ -87,7 +101,7 @@ export function SetupScreen({ allowedHere, onDone }: { allowedHere: boolean; onD
   if (!allowedHere) {
     return (
       <Shell>
-        <div className="rounded-xl bg-zinc-900 p-6 text-sm text-zinc-300 ring-1 ring-zinc-800">
+        <div className="glass rounded-3xl p-6 text-sm text-zinc-300">
           <h2 className="mb-2 text-lg font-semibold text-zinc-100">Almost ready</h2>
           DriveFlix needs its admin account first. Open DriveFlix in a browser on the computer the drive is plugged into to create
           it.
@@ -116,7 +130,7 @@ export function SetupScreen({ allowedHere, onDone }: { allowedHere: boolean; onD
 
   return (
     <Shell>
-      <form onSubmit={submit} className="space-y-4 rounded-xl bg-zinc-900 p-6 ring-1 ring-zinc-800">
+      <form onSubmit={submit} className="glass space-y-4 rounded-3xl p-6">
         <h2 className="text-lg font-semibold">Welcome. Create your admin account</h2>
         <p className="text-sm text-zinc-400">
           This account manages the library and the family account. Use a password of at least 12 characters; a short sentence works

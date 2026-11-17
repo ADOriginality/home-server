@@ -245,7 +245,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-black p-8 text-center text-zinc-200">
         <p className="max-w-md">{error}</p>
-        <button type="button" onClick={() => history.back()} className="min-h-11 rounded-md bg-zinc-800 px-5">
+        <button type="button" onClick={() => history.back()} className="min-h-11 glass-pill press px-5">
           Go back
         </button>
       </div>
@@ -261,7 +261,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
           Browsers cannot play this file as it is ({pb.reason}). Convert it to MP4 with HandBrake (H.264 video, AAC audio), put the MP4
           in the same folder, and it will play here.
         </p>
-        <button type="button" onClick={back} className="min-h-11 rounded-md bg-zinc-800 px-5">
+        <button type="button" onClick={back} className="min-h-11 glass-pill press px-5">
           Go back
         </button>
       </div>
@@ -347,7 +347,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
               void video.current.play().catch(() => undefined);
             }
           }}
-          className="absolute top-20 left-1/2 z-30 -translate-x-1/2 rounded-full bg-black/70 px-5 py-2.5 text-sm font-semibold ring-1 ring-white/30 backdrop-blur hover:bg-black/90"
+          className="glass-pill press absolute top-20 left-1/2 z-30 -translate-x-1/2 px-5 py-2.5 text-sm font-semibold hover:bg-white/20"
         >
           Resumed from {formatTime(pb.resume_s)}. Start over
         </button>
@@ -358,7 +358,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
           type="button"
           aria-label="Play"
           onClick={toggle}
-          className="absolute top-1/2 left-1/2 z-30 flex size-20 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 ring-2 ring-white/80 hover:bg-black/80 sm:size-24"
+          className="glass-pill press absolute top-1/2 left-1/2 z-30 flex size-20 -translate-x-1/2 -translate-y-1/2 items-center justify-center hover:bg-white/20 sm:size-24"
         >
           <PlayIcon className="ml-1 size-10 text-white" />
         </button>
@@ -368,7 +368,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
         <button
           type="button"
           onClick={() => navigate(`/watch/${pb.next!.file_id}`, { replace: true })}
-          className="absolute right-4 bottom-28 rounded-lg bg-zinc-900/90 px-5 py-3 text-left ring-1 ring-zinc-600 hover:bg-zinc-800 sm:right-8"
+          className="glass-strong pop-in press absolute right-4 bottom-28 rounded-2xl px-5 py-3 text-left hover:bg-white/10 sm:right-8"
         >
           <span className="block text-xs text-zinc-400">Up next in {Math.max(0, Math.ceil(duration - time))}s</span>
           <span className="font-semibold">{pb.next.label}</span>
@@ -377,7 +377,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
 
       <div className={`absolute inset-0 flex flex-col justify-between motion-safe:transition-opacity ${controls || !playing ? "opacity-100" : "pointer-events-none opacity-0"}`}>
         <div className="flex items-center gap-3 bg-gradient-to-b from-black/80 to-transparent p-3 sm:p-5">
-          <button type="button" onClick={back} aria-label="Back" className="flex size-11 items-center justify-center rounded-full hover:bg-white/10">
+          <button type="button" onClick={back} aria-label="Back" className="glass-pill press flex size-11 shrink-0 items-center justify-center">
             <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <path d="M15 18l-6-6 6-6" />
             </svg>
@@ -448,7 +448,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
                   <text x="12" y="15" textAnchor="middle" fontSize="7" fontWeight="bold" fill="currentColor">CC</text>
                 </CtrlButton>
                 {menu === "subs" && (
-                  <ul className="absolute right-0 bottom-12 w-56 overflow-hidden rounded-lg bg-zinc-900 text-sm ring-1 ring-zinc-700">
+                  <ul className="absolute right-0 bottom-12 w-56 glass-strong pop-in overflow-hidden rounded-2xl text-sm">
                     {[{ id: "off", label: "Off" }, ...pb.subtitles].map((s) => (
                       <li key={s.id}>
                         <button
@@ -457,7 +457,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
                             chooseCaptions(s.id);
                             setMenu("");
                           }}
-                          className={`block min-h-11 w-full px-4 text-left hover:bg-zinc-800 ${captions === s.id ? "font-semibold text-white" : "text-zinc-300"}`}
+                          className={`block min-h-11 w-full px-4 text-left hover:bg-white/10 ${captions === s.id ? "font-semibold text-white" : "text-zinc-300"}`}
                         >
                           {captions === s.id ? "✓ " : ""}
                           {s.label}
@@ -479,7 +479,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
                   />
                 </CtrlButton>
                 {menu === "quality" && (
-                  <ul className="absolute right-0 bottom-12 w-72 overflow-hidden rounded-lg bg-zinc-900 text-sm ring-1 ring-zinc-700">
+                  <ul className="absolute right-0 bottom-12 w-72 glass-strong pop-in overflow-hidden rounded-2xl text-sm">
                     {(
                       [
                         ["auto", "Auto", pb.at_home ? "Full quality at home, data saver away" : "Data saver while away from home"],
@@ -491,7 +491,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
                         <button
                           type="button"
                           onClick={() => chooseQuality(q)}
-                          className={`block min-h-12 w-full px-4 py-2 text-left hover:bg-zinc-800 ${quality === q ? "font-semibold text-white" : "text-zinc-300"}`}
+                          className={`block min-h-12 w-full px-4 py-2 text-left hover:bg-white/10 ${quality === q ? "font-semibold text-white" : "text-zinc-300"}`}
                         >
                           {quality === q ? "✓ " : ""}
                           {label}
@@ -515,7 +515,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
                   {speed}x
                 </button>
                 {menu === "speed" && (
-                  <ul className="absolute right-0 bottom-12 w-36 overflow-hidden rounded-lg bg-zinc-900 text-sm ring-1 ring-zinc-700">
+                  <ul className="absolute right-0 bottom-12 w-36 glass-strong pop-in overflow-hidden rounded-2xl text-sm">
                     {SPEEDS.map((r) => (
                       <li key={r}>
                         <button
@@ -524,7 +524,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
                             setSpeed(r);
                             setMenu("");
                           }}
-                          className={`block min-h-11 w-full px-4 text-left hover:bg-zinc-800 ${speed === r ? "font-semibold text-white" : "text-zinc-300"}`}
+                          className={`block min-h-11 w-full px-4 text-left hover:bg-white/10 ${speed === r ? "font-semibold text-white" : "text-zinc-300"}`}
                         >
                           {speed === r ? "✓ " : ""}
                           {r === 1 ? "Normal" : `${r}x`}

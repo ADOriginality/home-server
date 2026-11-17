@@ -19,7 +19,7 @@ export default function DownloadButton({ fileId, titleId, label, compact = false
 
   const base = compact
     ? "flex min-h-11 min-w-11 items-center justify-center rounded-full text-zinc-300 hover:bg-zinc-800"
-    : "flex min-h-11 items-center gap-2 rounded-md bg-zinc-700/80 px-5 font-semibold hover:bg-zinc-600";
+    : "glass-pill press flex min-h-11 items-center gap-2 px-5 font-semibold hover:bg-white/20";
 
   const run = (action: Action, link: DownloadLink, saver: boolean) => {
     setChoice(null);
@@ -66,7 +66,7 @@ export default function DownloadButton({ fileId, titleId, label, compact = false
         <span
           role="dialog"
           aria-label="Choose a version"
-          className={`z-30 w-64 overflow-hidden rounded-lg bg-zinc-900 text-sm shadow-2xl ring-1 ring-zinc-700 ${compact ? "absolute top-12 right-0" : "absolute top-12 left-0"}`}
+          className={`glass-strong pop-in z-30 w-64 overflow-hidden rounded-2xl text-sm ${compact ? "absolute top-12 right-0" : "absolute top-12 left-0"}`}
         >
           <button type="button" onClick={() => run(choice.action, choice.link, true)} className="block min-h-12 w-full px-4 py-2 text-left hover:bg-zinc-800">
             <span className="font-semibold text-white">Smaller (data saver)</span>

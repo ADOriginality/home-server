@@ -74,6 +74,18 @@ func Router(d Deps) http.Handler {
 		r.Use(requireUser)
 		r.Get("/auth/me", d.me)
 		r.Post("/auth/password", d.changePassword)
+		r.Get("/profiles", d.listProfiles)
+		r.Post("/profiles", d.createProfile)
+		r.Patch("/profiles/{id}", d.updateProfile)
+		r.Delete("/profiles/{id}", d.deleteProfile)
+		r.Post("/profiles/{id}/select", d.selectProfile)
+		if d.Library != nil {
+			r.Get("/images/{kind}/{id}", d.serveImage)
+		}
+	})
+	r.Group(func(r chi.Router) {
+		r.Use(requireUser)
+		r.Use(d.requireProfile)
 		if d.Library != nil {
 			r.Get("/home", d.home)
 			r.Get("/titles", d.browse)
@@ -83,7 +95,7 @@ func Router(d Deps) http.Handler {
 			r.Get("/mylist", d.myList)
 			r.Post("/titles/{id}/list", d.setInList)
 			r.Delete("/titles/{id}/list", d.setInList)
-			r.Get("/images/{kind}/{id}", d.serveImage)
+			r.Post("/titles/{id}/kids", d.setKidsRule)
 			r.Get("/media/{id}/playback", d.playback)
 			r.Get("/subs/{id}/{track}", d.subtitles)
 			r.Put("/progress/{id}", d.saveProgress)
@@ -98,7 +110,7 @@ func Router(d Deps) http.Handler {
 	}
 
 	r.Route("/admin", func(r chi.Router) {
-		r.Use(requireAdmin)
+		r.Use(d.requireAdmin)
 		r.Get("/users", d.listUsers)
 		r.Post("/users", d.createUser)
 		r.Patch("/users/{id}", d.updateUser)
@@ -123,7 +135,6 @@ func Router(d Deps) http.Handler {
 			r.Get("/metadata/search", d.metadataSearch)
 			r.Post("/metadata/refresh", d.refreshMetadata)
 			r.Post("/titles/{id}/match", d.fixMatch)
-			r.Post("/titles/{id}/kids", d.setKidsOverride)
 		}
 	})
 	return r

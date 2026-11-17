@@ -42,7 +42,7 @@ func TestKidsSeeOnlyKidSafeTitles(t *testing.T) {
 	f := kidsLibrary(t)
 	ctx := context.Background()
 	u := f.user("daughter")
-	kids, _, err := f.s.Browse(ctx, u, BrowseQuery{Kids: true})
+	kids, _, err := f.s.Browse(ctx, kidsOf(u), BrowseQuery{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,23 +65,23 @@ func TestKidsSeeOnlyKidSafeTitles(t *testing.T) {
 	var heat, bab int64
 	f.db.QueryRow(`SELECT id FROM titles WHERE name = 'Heat'`).Scan(&heat)
 	f.db.QueryRow(`SELECT id FROM titles WHERE name = 'Beauty and the Beast'`).Scan(&bab)
-	f.s.SetKidsOverride(ctx, heat, "allow")
-	f.s.SetKidsOverride(ctx, bab, "deny")
-	kids, _, _ = f.s.Browse(ctx, u, BrowseQuery{Kids: true})
+	f.s.SetKidsRule(ctx, testAccount, heat, "allow")
+	f.s.SetKidsRule(ctx, testAccount, bab, "deny")
+	kids, _, _ = f.s.Browse(ctx, kidsOf(u), BrowseQuery{})
 	if g := names(kids); len(g) != 3 || g[1] != "Heat" {
 		t.Fatalf("after overrides kids see %v", g)
 	}
-	if _, err := f.s.GetUserTitle(ctx, u, bab, true); err != ErrNotFound {
+	if _, err := f.s.GetUserTitle(ctx, kidsOf(u), bab); err != ErrNotFound {
 		t.Fatalf("denied title visible to kids: %v", err)
 	}
-	if _, err := f.s.GetUserTitle(ctx, u, bab, false); err != nil {
+	if _, err := f.s.GetUserTitle(ctx, u, bab); err != nil {
 		t.Fatalf("adults lost the title: %v", err)
 	}
-	f.s.SetKidsOverride(ctx, bab, "")
-	if _, err := f.s.GetUserTitle(ctx, u, bab, true); err != nil {
+	f.s.SetKidsRule(ctx, testAccount, bab, "")
+	if _, err := f.s.GetUserTitle(ctx, kidsOf(u), bab); err != nil {
 		t.Fatalf("clearing the override should fall back to G rating: %v", err)
 	}
-	if err := f.s.SetKidsOverride(ctx, bab, "maybe"); err == nil {
+	if err := f.s.SetKidsRule(ctx, testAccount, bab, "maybe"); err == nil {
 		t.Fatal("bad override accepted")
 	}
 
@@ -89,17 +89,18 @@ func TestKidsSeeOnlyKidSafeTitles(t *testing.T) {
 	var heatFile, rachelFile int64
 	f.db.QueryRow(`SELECT id FROM media_files WHERE rel_path LIKE '%Dovetails%'`).Scan(&heatFile)
 	f.db.QueryRow(`SELECT id FROM media_files WHERE rel_path LIKE '%Colors%'`).Scan(&rachelFile)
-	if ok, _ := f.s.KidSafeFile(ctx, heatFile); ok {
+	if ok, _ := f.s.KidSafeFile(ctx, kidsOf(Viewer{Account: testAccount}), heatFile); ok {
 		t.Fatal("adult video playable by kids")
 	}
-	if ok, _ := f.s.KidSafeFile(ctx, rachelFile); !ok {
+	if ok, _ := f.s.KidSafeFile(ctx, kidsOf(Viewer{Account: testAccount}), rachelFile); !ok {
 		t.Fatal("kids video blocked")
 	}
 
-	home, _ := f.s.HomeScreen(ctx, u, true)
+	home, _ := f.s.HomeScreen(ctx, kidsOf(u))
 	for _, r := range home.Rows {
 		for _, title := range r.Titles {
-			if !title.KidsAllowed {
+			switch title.Name {
+			case "Home Movie", "Woodworking", "Other Videos":
 				t.Fatalf("home row %s shows %s to kids", r.ID, title.Name)
 			}
 		}
@@ -127,7 +128,8 @@ func TestVideosCollections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Section != "videos" || !d.KidsAllowed || len(d.Seasons) != 1 || len(d.Seasons[0].Episodes) != 2 {
+	_, kidsOK, _ := f.s.KidsRule(ctx, u, id)
+	if d.Section != "videos" || !kidsOK || len(d.Seasons) != 1 || len(d.Seasons[0].Episodes) != 2 {
 		t.Fatalf("collection %+v", d)
 	}
 	e1, e2 := d.Seasons[0].Episodes[0], d.Seasons[0].Episodes[1]
@@ -161,28 +163,28 @@ func TestMyList(t *testing.T) {
 	var heat, bab int64
 	f.db.QueryRow(`SELECT id FROM titles WHERE name = 'Heat'`).Scan(&heat)
 	f.db.QueryRow(`SELECT id FROM titles WHERE name = 'Beauty and the Beast'`).Scan(&bab)
-	f.s.SetInList(ctx, u, heat, true)
-	f.s.SetInList(ctx, u, bab, true)
-	f.s.SetInList(ctx, u, bab, true) // twice is fine
-	list, _ := f.s.MyList(ctx, u, false)
+	f.s.SetInList(ctx, u.Profile, heat, true)
+	f.s.SetInList(ctx, u.Profile, bab, true)
+	f.s.SetInList(ctx, u.Profile, bab, true) // twice is fine
+	list, _ := f.s.MyList(ctx, u)
 	if len(list) != 2 {
 		t.Fatalf("list %v", names(list))
 	}
-	if kidsList, _ := f.s.MyList(ctx, u, true); len(kidsList) != 1 || kidsList[0].Name != "Beauty and the Beast" {
+	if kidsList, _ := f.s.MyList(ctx, kidsOf(u)); len(kidsList) != 1 || kidsList[0].Name != "Beauty and the Beast" {
 		t.Fatalf("kids list %v", names(kidsList))
 	}
-	ut, _ := f.s.GetUserTitle(ctx, u, heat, false)
+	ut, _ := f.s.GetUserTitle(ctx, u, heat)
 	if !ut.InList {
 		t.Fatal("in_list false")
 	}
-	f.s.SetInList(ctx, u, heat, false)
-	if list, _ := f.s.MyList(ctx, u, false); len(list) != 1 {
+	f.s.SetInList(ctx, u.Profile, heat, false)
+	if list, _ := f.s.MyList(ctx, u); len(list) != 1 {
 		t.Fatalf("after removing %v", names(list))
 	}
-	if err := f.s.SetInList(ctx, u, 99999, true); err != ErrNotFound {
+	if err := f.s.SetInList(ctx, u.Profile, 99999, true); err != ErrNotFound {
 		t.Fatalf("unknown title: %v", err)
 	}
-	if home, _ := f.s.HomeScreen(ctx, u, false); home.Rows[0].ID != "mylist" {
+	if home, _ := f.s.HomeScreen(ctx, u); home.Rows[0].ID != "mylist" {
 		t.Fatalf("My List row missing: %s", home.Rows[0].ID)
 	}
 }
@@ -215,14 +217,14 @@ func TestVideoCategories(t *testing.T) {
 	f.s.Videos = "Media/Videos"
 	f.scan()
 	u := f.user("me")
-	cats, err := f.s.Genres(ctx, false, "video")
+	cats, err := f.s.Genres(ctx, Viewer{}, "video")
 	if err != nil || strings.Join(cats, ",") != "History,Math,Science" {
 		t.Fatalf("categories %v %v", cats, err)
 	}
-	if kidsCats, _ := f.s.Genres(ctx, true, "video"); strings.Join(kidsCats, ",") != "Math" {
+	if kidsCats, _ := f.s.Genres(ctx, kidsOf(Viewer{}), "video"); strings.Join(kidsCats, ",") != "Math" {
 		t.Fatalf("kids categories %v", kidsCats)
 	}
-	if lib, _ := f.s.Genres(ctx, false, ""); len(lib) != 0 {
+	if lib, _ := f.s.Genres(ctx, Viewer{}, ""); len(lib) != 0 {
 		t.Fatalf("video categories leaked into movie genres: %v", lib)
 	}
 	sci, _, _ := f.s.Browse(ctx, u, BrowseQuery{Kind: "video", Genre: "Science"})
@@ -320,5 +322,50 @@ func TestLightEnough(t *testing.T) {
 	}
 	if lightEnough(3<<30, 3600, 1080) {
 		t.Fatal("heavy file treated as light")
+	}
+}
+
+func TestKidsMaturityAndAccountRules(t *testing.T) {
+	f := kidsLibrary(t)
+	ctx := context.Background()
+	dad := f.user("dad")
+	other := f.user("neighbor")
+	f.db.Exec(`UPDATE titles SET certification = 'PG' WHERE name = 'Home Movie'`)
+	little := Viewer{Profile: dad.Profile, Account: dad.Account, Kids: true, Maturity: "little"}
+	older := little
+	older.Maturity = "older"
+	names := func(v Viewer) string {
+		list, _, _ := f.s.Browse(ctx, v, BrowseQuery{Kind: "movie"})
+		var out []string
+		for _, t := range list {
+			out = append(out, t.Name)
+		}
+		return strings.Join(out, ",")
+	}
+	if got := names(little); got != "Beauty and the Beast" {
+		t.Fatalf("little sees %s", got)
+	}
+	if got := names(older); got != "Beauty and the Beast,Home Movie" {
+		t.Fatalf("older sees %s", got)
+	}
+	// Rules belong to the account that sets them.
+	var heat int64
+	f.db.QueryRow(`SELECT id FROM titles WHERE name = 'Heat'`).Scan(&heat)
+	if err := f.s.SetKidsRule(ctx, dad.Account, heat, "allow"); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(little); !strings.Contains(got, "Heat") {
+		t.Fatalf("allowed title missing: %s", got)
+	}
+	neighborKid := Viewer{Profile: other.Profile, Account: other.Account, Kids: true, Maturity: "teen"}
+	if got := names(neighborKid); strings.Contains(got, "Heat") {
+		t.Fatalf("another account's rule leaked: %s", got)
+	}
+	rule, allowed, _ := f.s.KidsRule(ctx, dad, heat)
+	if rule != "allow" || !allowed {
+		t.Fatalf("rule %q %v", rule, allowed)
+	}
+	if err := f.s.SetKidsRule(ctx, dad.Account, heat, "bogus"); err == nil {
+		t.Fatal("bad rule accepted")
 	}
 }

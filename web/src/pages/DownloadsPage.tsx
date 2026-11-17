@@ -19,7 +19,7 @@ export default function DownloadsPage() {
     return (
       <div className="fixed inset-0 z-50 flex flex-col bg-black">
         <div className="flex items-center gap-3 p-3">
-          <button type="button" onClick={() => setPlaying(null)} className="min-h-11 rounded-md bg-zinc-800 px-4">
+          <button type="button" onClick={() => setPlaying(null)} className="min-h-11 glass-pill press px-4">
             Back
           </button>
           <span className="truncate font-semibold">{playing.label}</span>

@@ -41,7 +41,7 @@ export default function FixMatch({ title, onDone }: { title: Pick<TitleItem, "id
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           aria-label="Search TMDB"
-          className="min-h-11 min-w-0 flex-1 rounded-lg bg-zinc-800 px-3 text-zinc-100 ring-1 ring-zinc-700"
+          className="min-h-11 min-w-0 flex-1 rounded-xl bg-black/30 px-3.5 text-zinc-100 ring-1 ring-white/15"
         />
         <button type="submit" disabled={busy} className="min-h-11 rounded-lg bg-zinc-700 px-3 text-zinc-100">
           Search

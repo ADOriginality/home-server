@@ -36,11 +36,12 @@ func (d Deps) downloadLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pf, err := d.Library.GetPlayFile(r.Context(), id)
-	if err != nil || d.kidsBlocked(r, u, id) {
+	v := CurrentViewer(r.Context())
+	if err != nil || d.kidsBlocked(r, v, id) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
 		return
 	}
-	tok := d.Signer.Sign(u.ID, fmt.Sprintf("download:%d", id))
+	tok := d.Signer.Sign(v.Profile, fmt.Sprintf("download:%d", id))
 	out := map[string]any{
 		"url":      fmt.Sprintf("/api/v1/download/%d?t=%s", id, tok),
 		"filename": downloadName(pf),
@@ -66,7 +67,7 @@ func (d Deps) download(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, "bad_request", "invalid file id")
 		return
 	}
-	u, err := d.verifyMediaToken(r, fmt.Sprintf("download:%d", id))
+	u, v, err := d.verifyMediaToken(r, fmt.Sprintf("download:%d", id))
 	if err != nil {
 		WriteError(w, http.StatusForbidden, "bad_token", err.Error())
 		return
@@ -76,7 +77,7 @@ func (d Deps) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pf, err := d.Library.GetPlayFile(r.Context(), id)
-	if err != nil || d.kidsBlocked(r, u, id) {
+	if err != nil || d.kidsBlocked(r, v, id) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
 		return
 	}

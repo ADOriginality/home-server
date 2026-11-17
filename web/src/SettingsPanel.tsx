@@ -77,7 +77,7 @@ export default function SettingsPanel() {
             placeholder={s.tmdb_key_set ? "Paste a new key to replace it" : "Paste your TMDB API key"}
             value={key}
             onChange={(e) => setKey(e.target.value)}
-            className="min-h-11 min-w-0 flex-1 rounded-lg bg-zinc-800 px-3 text-zinc-100 ring-1 ring-zinc-700 focus:ring-2 focus:ring-red-600 focus:outline-none"
+            className="min-h-11 min-w-0 flex-1 rounded-xl bg-black/30 px-3.5 text-zinc-100 ring-1 ring-white/15 focus:ring-2 focus:ring-red-600 focus:outline-none"
           />
           <Button type="submit" disabled={busy || key.trim() === ""}>
             Save key
@@ -185,7 +185,7 @@ export default function SettingsPanel() {
             aria-label="Minutes between scans"
             value={rescan}
             onChange={(e) => setRescan(e.target.value)}
-            className="min-h-11 w-24 rounded-lg bg-zinc-800 px-3 text-zinc-100 ring-1 ring-zinc-700"
+            className="min-h-11 w-24 rounded-xl bg-black/30 px-3.5 text-zinc-100 ring-1 ring-white/15"
           />
           minutes
           <Button type="submit" variant="plain" disabled={busy || rescan === String(s.rescan_minutes)}>

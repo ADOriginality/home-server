@@ -59,7 +59,7 @@ export default function TitlePage({ id }: { id: number }) {
   return (
     <div className="pb-16">
       <section className="relative min-h-[70svh] w-full overflow-hidden sm:min-h-[78vh]">
-        <div className="absolute inset-0">
+        <div className="kenburns absolute inset-0">
           <WideArt src={art} id={t.id} name="" eager />
         </div>
         <div className="absolute inset-0 bg-gradient-to-t from-(--page-bg) via-(--page-bg)/55 to-black/20" />
@@ -100,7 +100,7 @@ export default function TitlePage({ id }: { id: number }) {
                 {t.play && (
                   <Link
                     to={`/watch/${t.play.file_id}`}
-                    className="flex min-h-11 items-center gap-2 rounded-md bg-white px-6 text-base font-bold text-black hover:bg-white/80 sm:text-lg"
+                    className="press flex min-h-12 items-center gap-2 rounded-full bg-white px-7 text-base font-bold text-black shadow-[0_10px_30px_-10px_rgb(255_255_255/0.5)] hover:bg-white/85 sm:text-lg"
                   >
                     <PlayIcon className="size-6" />
                     {playLabel}
@@ -111,7 +111,7 @@ export default function TitlePage({ id }: { id: number }) {
                   onClick={toggleWatched}
                   aria-pressed={t.watched}
                   title={t.watched ? "Mark as not watched" : "Mark as watched"}
-                  className="flex min-h-11 items-center gap-2 rounded-md bg-zinc-500/50 px-5 font-semibold backdrop-blur-sm hover:bg-zinc-500/35"
+                  className="flex min-h-11 items-center gap-2 glass-pill press px-5 font-semibold hover:bg-white/20"
                 >
                   <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
                     {t.watched ? <path d="M5 12l5 5L20 7" /> : <path d="M12 5v14M5 12h14" />}
@@ -122,7 +122,7 @@ export default function TitlePage({ id }: { id: number }) {
                   type="button"
                   onClick={toggleList}
                   aria-pressed={!!t.in_list}
-                  className="flex min-h-11 items-center gap-2 rounded-md bg-zinc-500/50 px-5 font-semibold backdrop-blur-sm hover:bg-zinc-500/35"
+                  className="flex min-h-11 items-center gap-2 glass-pill press px-5 font-semibold hover:bg-white/20"
                 >
                   <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
                     {t.in_list ? <path d="M5 12l5 5L20 7" /> : <path d="M12 5v14M5 12h14" />}
@@ -131,7 +131,7 @@ export default function TitlePage({ id }: { id: number }) {
                 </button>
                 {t.kind === "movie" && t.play && <DownloadButton fileId={t.play.file_id} titleId={t.id} label={t.name} />}
               </div>
-              {user?.role === "admin" && user.admin_here && (
+              {user && !user.kids && (
                 <details className="group mt-4 max-w-md text-sm">
                   <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-zinc-400 hover:text-zinc-200">
                     <svg viewBox="0 0 24 24" className="size-4 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -141,7 +141,7 @@ export default function TitlePage({ id }: { id: number }) {
                     <span className={t.kids_allowed ? "text-green-400" : "text-zinc-500"}>{t.kids_allowed ? "(kids can watch)" : "(hidden from kids)"}</span>
                   </summary>
                   <KidsControl t={t} onDone={() => void load()} onError={setError} />
-                  {!isVideos && (
+                  {!isVideos && user.role === "admin" && user.admin_here && (
                     <div className="mt-4">
                       <p className="mb-1 text-zinc-500">Wrong poster or description? Pick the right one:</p>
                       <FixMatch title={t} onDone={() => void load()} />
@@ -169,7 +169,7 @@ export default function TitlePage({ id }: { id: number }) {
                 aria-label="Season"
                 value={current.number}
                 onChange={(e) => setSeason(Number(e.target.value))}
-                className="min-h-11 rounded-md border border-white/25 bg-[#242424] px-4 text-base font-semibold text-zinc-100"
+                className="min-h-11 rounded-full border border-white/15 bg-white/10 backdrop-blur-xl px-4 text-base font-semibold text-zinc-100"
               >
                 {seasons.map((s) => (
                   <option key={s.number} value={s.number}>
@@ -288,16 +288,16 @@ function KidsControl({ t, onDone, onError }: { t: TitleDetail; onDone: () => voi
   return (
     <label className="mt-4 flex max-w-md flex-wrap items-center gap-2 text-sm text-zinc-400">
       <span>
-        Kids accounts: <span className={t.kids_allowed ? "text-green-400" : "text-amber-300"}>{t.kids_allowed ? "can watch" : "hidden"}</span>
+        Kids profiles on this account: <span className={t.kids_allowed ? "text-green-400" : "text-amber-300"}>{t.kids_allowed ? "can watch" : "hidden"}</span>
         {why}
       </span>
       <select
-        aria-label="Kids accounts"
+        aria-label="Kids profiles"
         value={t.kids_override ?? ""}
         onChange={(e) => void setKidsOverride(t.id, e.target.value as "" | "allow" | "deny").then(onDone, (err) => onError(errorMessage(err)))}
-        className="min-h-11 rounded-md border border-white/25 bg-[#242424] px-3 text-zinc-100"
+        className="min-h-11 rounded-full border border-white/15 bg-white/10 backdrop-blur-xl px-3 text-zinc-100"
       >
-        <option value="">Use the rating</option>
+        <option value="">Follow each kids profile's rating level</option>
         <option value="allow">Always allow for kids</option>
         <option value="deny">Always hide from kids</option>
       </select>
