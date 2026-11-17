@@ -85,6 +85,12 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
+// viaPublic reports a request that came over the public internet address.
+func viaPublic(r *http.Request) bool {
+	info, ok := remote.Info(r.Context())
+	return ok && info.Public
+}
+
 func isLocal(r *http.Request) bool {
 	if info, ok := remote.Info(r.Context()); ok && info.Public {
 		return false // internet visitors via Funnel are never "this PC"
@@ -128,6 +134,9 @@ type statusResponse struct {
 	SetupHere   bool       `json:"setup_allowed_here"`
 	User        *auth.User `json:"user"`
 	LoginPaused string     `json:"login_paused_until,omitempty"`
+	// AdminHere is false on the public internet address, where admin
+	// changes are blocked; the UI hides them there.
+	AdminHere bool `json:"admin_here"`
 }
 
 // authStatus tells the UI whether to show setup, login or the app.
@@ -137,7 +146,7 @@ func (d Deps) authStatus(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
 		return
 	}
-	resp := statusResponse{SetupNeeded: need, SetupHere: need && isLocal(r)}
+	resp := statusResponse{SetupNeeded: need, SetupHere: need && isLocal(r), AdminHere: !viaPublic(r)}
 	if u, ok := CurrentUser(r.Context()); ok {
 		resp.User = &u
 	}

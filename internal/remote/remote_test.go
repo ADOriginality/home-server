@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,11 +21,15 @@ func TestPublicHandlerHidesAdminAndSetup(t *testing.T) {
 		seen = r.RemoteAddr
 		w.WriteHeader(200)
 	}))
-	for _, p := range []string{"/api/v1/admin/users", "/api/v1/admin", "/api/v1/auth/setup", "/admin"} {
+	for p, want := range map[string]int{"/api/v1/admin/users": 403, "/api/v1/admin": 403, "/api/v1/admin/titles/3/kids": 403, "/api/v1/auth/setup": 404} {
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest("GET", p, nil))
-		if rec.Code != 404 {
+		seen = ""
+		h.ServeHTTP(rec, httptest.NewRequest("POST", p, nil))
+		if rec.Code != want || seen != "" {
 			t.Errorf("%s reachable from the internet: %d", p, rec.Code)
+		}
+		if want == 403 && !strings.Contains(rec.Body.String(), "admin_not_here") {
+			t.Errorf("%s: no explanation: %s", p, rec.Body)
 		}
 	}
 	for _, p := range []string{"/", "/api/v1/auth/login", "/api/v1/titles", "/title/3"} {

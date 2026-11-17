@@ -47,8 +47,8 @@ export default function App() {
   if (status.setup_needed) return <SetupScreen allowedHere={status.setup_allowed_here} onDone={refresh} />;
   if (!status.user) return <LoginScreen onSignedIn={refresh} pausedUntil={status.login_paused_until} />;
   return (
-    <UserContext.Provider value={status.user}>
-      <Routes user={status.user} onSignOut={() => void logout().finally(refresh)} />
+    <UserContext.Provider value={{ ...status.user, admin_here: status.admin_here !== false }}>
+      <Routes user={{ ...status.user, admin_here: status.admin_here !== false }} onSignOut={() => void logout().finally(refresh)} />
     </UserContext.Provider>
   );
 }

@@ -308,7 +308,14 @@ func Info(ctx context.Context) (ConnInfo, bool) {
 func PublicHandler(full http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
-		if strings.HasPrefix(p, "/api/v1/admin") || p == "/api/v1/auth/setup" || strings.HasPrefix(p, "/admin") {
+		if strings.HasPrefix(p, "/api/v1/admin") {
+			// Say why, so the app can explain instead of showing "not found".
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			w.Write([]byte(`{"error":{"code":"admin_not_here","message":"Admin changes are turned off on the internet address for safety. Use DriveFlix on the PC, or open it through the Tailscale app on your phone."}}`))
+			return
+		}
+		if p == "/api/v1/auth/setup" {
 			http.NotFound(w, r)
 			return
 		}
