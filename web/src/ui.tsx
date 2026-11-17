@@ -6,7 +6,7 @@ export function Field({ label, ...props }: InputHTMLAttributes<HTMLInputElement>
       <span className="mb-1 block text-zinc-400">{label}</span>
       <input
         {...props}
-        className="min-h-11 w-full rounded-lg bg-zinc-800 px-3 text-zinc-100 ring-1 ring-zinc-700 focus:ring-2 focus:ring-red-600 focus:outline-none"
+        className="min-h-12 w-full rounded-xl bg-black/30 px-3.5 text-zinc-100 ring-1 ring-white/15 transition placeholder:text-zinc-500 focus:bg-black/40 focus:ring-2 focus:ring-red-500 focus:outline-none"
       />
     </label>
   );
@@ -18,21 +18,21 @@ export function Button({
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "plain" | "danger" }) {
   const styles = {
-    primary: "bg-red-600 text-white hover:bg-red-500",
-    plain: "bg-zinc-800 text-zinc-100 ring-1 ring-zinc-700 hover:bg-zinc-700",
-    danger: "text-red-300 ring-1 ring-red-900 hover:bg-red-950",
+    primary: "bg-gradient-to-b from-red-500 to-red-700 text-white shadow-[0_8px_24px_-8px_rgb(229_9_20/0.8),inset_0_1px_0_rgb(255_255_255/0.3)] hover:from-red-400 hover:to-red-600",
+    plain: "glass text-zinc-100 hover:bg-white/15",
+    danger: "text-red-300 ring-1 ring-red-500/40 hover:bg-red-500/15",
   }[variant];
   return (
     <button
       {...props}
-      className={`min-h-11 rounded-lg px-4 font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${styles} ${className}`}
+      className={`press min-h-11 rounded-xl px-4 font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${styles} ${className}`}
     />
   );
 }
 
 export function Card({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
   return (
-    <section className="w-full max-w-3xl rounded-lg bg-[#1f1f1f] p-5 text-sm shadow-lg shadow-black/30 sm:p-6">
+    <section className="glass-strong page-in w-full max-w-3xl rounded-3xl p-5 text-sm sm:p-7">
       <div className="mb-4 flex items-center justify-between gap-4">
         <h2 className="font-semibold text-zinc-200">{title}</h2>
         {actions}

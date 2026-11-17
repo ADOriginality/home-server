@@ -398,3 +398,15 @@ Checks:
       turned off on this address" with steps, and title pages have no
       Manage section. Through the Tailscale app address (http://driveflix)
       admin works, including "Always allow for kids".
+
+## Intro, profiles and glass look (Nov 17)
+
+- [ ] Opening DriveFlix plays the short DriveFlix title animation once per
+      visit (tap to skip), and again right after signing in.
+- [ ] After signing in on a device (with "Remember this device"), Sign out
+      / Switch profile shows "Who's watching?" with a colored face for each
+      account. Tapping one asks only for the password. Manage profiles
+      removes a face from this device only.
+- [ ] Glass look on iPhone Safari and Android Chrome: frosted header,
+      floating tab bar at the bottom, frosted menus and player buttons.
+      Scrolling stays smooth on the phone.

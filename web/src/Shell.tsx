@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { User } from "./auth";
+import Avatar from "./Avatar";
 import { Link, useLocation } from "./router";
 
 export default function Shell({ user, onSignOut, children }: { user: User; onSignOut: () => void; children: ReactNode }) {
@@ -16,84 +17,105 @@ export default function Shell({ user, onSignOut, children }: { user: User; onSig
   }, []);
   useEffect(() => setMenu(false), [path]);
 
-  const tab = (to: string, label: string) => {
-    const active = to === "/" ? path === "/" : path.startsWith(to);
-    return (
-      <Link
-        to={to}
-        className={`flex min-h-11 shrink-0 items-center px-1.5 transition-colors sm:px-2.5 ${kids ? "text-[0.95rem] font-bold sm:text-lg" : "text-sm sm:text-[0.95rem]"} ${active ? "font-semibold text-white" : "text-zinc-300 hover:text-zinc-100"}`}
-        aria-current={active ? "page" : undefined}
-      >
-        {label}
-      </Link>
-    );
-  };
+  const tabs = sections(kids);
+  const activeIndex = tabs.findIndex(([to]) => (to === "/" ? path === "/" : path.startsWith(to)));
 
   return (
-    <div className={`min-h-dvh text-zinc-100 ${kids ? "kids" : ""}`}>
+    <div className={`ambient min-h-dvh text-zinc-100 ${kids ? "kids" : ""}`}>
       <header
-        className={`fixed inset-x-0 top-0 z-40 transition-colors duration-300 ${
-          solid ? "bg-(--page-bg)/95 shadow-lg shadow-black/30 backdrop-blur" : "bg-gradient-to-b from-black/80 via-black/40 to-transparent"
+        className={`fixed inset-x-0 top-0 z-40 transition-[background,box-shadow] duration-500 ${
+          solid ? "bg-(--page-bg)/40 shadow-[0_10px_30px_-12px_rgb(0_0_0/0.6)] backdrop-blur-xl backdrop-saturate-150" : "bg-gradient-to-b from-black/70 via-black/30 to-transparent"
         }`}
       >
-        <nav className="gutter flex h-14 items-center gap-2 sm:h-16 sm:gap-6">
-          <Link to="/" className="flex min-h-11 shrink-0 items-center gap-1 text-xl sm:gap-1.5 font-black tracking-tight text-red-600 sm:text-2xl lg:text-3xl">
+        <nav className="gutter flex h-16 items-center gap-3 sm:h-20 sm:gap-6">
+          <Link to="/" className="flex min-h-11 shrink-0 items-center gap-1 text-2xl font-black tracking-tight text-red-600 drop-shadow-[0_0_14px_rgb(229_9_20/0.45)] sm:gap-1.5 lg:text-3xl">
             DriveFlix
             {kids && <span className="rounded-full bg-gradient-to-r from-amber-300 via-pink-400 to-sky-400 px-2 py-0.5 text-xs text-[#151a44] sm:px-2.5 sm:text-base">Kids</span>}
           </Link>
-          <div className="no-scrollbar hidden min-w-0 flex-1 items-center overflow-x-auto sm:flex">
-            {tab("/", "Home")}
-            {kids ? (
-              <>
-                {tab("/videos", "Videos")}
-                {tab("/shows", "Shows")}
-                {tab("/movies", "Movies")}
-              </>
-            ) : (
-              <>
-                {tab("/shows", "Shows")}
-                {tab("/movies", "Movies")}
-                {tab("/videos", "Videos")}
-                {tab("/mylist", "My List")}
-              </>
-            )}
+          {/* Desktop and tablet: the sections in a glass capsule with a sliding highlight. */}
+          <div className="hidden min-w-0 flex-1 sm:flex">
+            <div className="glass-pill relative flex items-center p-1">
+              {activeIndex >= 0 && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-1 bottom-1 rounded-full bg-white/18 shadow-[inset_0_1px_0_rgb(255_255_255/0.35)] transition-all duration-500 ease-[cubic-bezier(0.2,0.8,0.2,1)]"
+                  style={{ left: `calc(${activeIndex} * (100% - 0.5rem) / ${tabs.length} + 0.25rem)`, width: `calc((100% - 0.5rem) / ${tabs.length})` }}
+                />
+              )}
+              {tabs.map(([to, label], i) => (
+                <Link
+                  key={to}
+                  to={to}
+                  aria-current={i === activeIndex ? "page" : undefined}
+                  className={`relative flex min-h-10 w-24 items-center justify-center rounded-full transition-colors lg:w-28 ${kids ? "text-base font-bold" : "text-sm"} ${
+                    i === activeIndex ? "font-semibold text-white" : "text-zinc-300 hover:text-white"
+                  }`}
+                >
+                  {label}
+                </Link>
+              ))}
+            </div>
           </div>
           <span className="flex-1 sm:hidden" />
-          <Link to="/search" aria-label="Search" className={`flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-white/10 ${path === "/search" ? "text-white" : "text-zinc-200"}`}>
-            <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+          <Link
+            to="/search"
+            aria-label="Search"
+            className={`glass-pill press flex size-11 shrink-0 items-center justify-center ${path === "/search" ? "text-white" : "text-zinc-200"}`}
+          >
+            <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
               <circle cx="11" cy="11" r="7" />
               <path d="M20 20l-3.5-3.5" />
             </svg>
           </Link>
           <div className="relative shrink-0">
-            <button
-              type="button"
-              onClick={() => setMenu(!menu)}
-              aria-expanded={menu}
-              aria-label="Account menu"
-              className={`flex size-9 items-center justify-center rounded-md text-sm font-bold uppercase shadow ${kids ? "rounded-full bg-gradient-to-br from-amber-300 to-pink-500 text-[#151a44]" : "bg-gradient-to-br from-red-500 to-red-800"}`}
-            >
-              {user.username.slice(0, 1)}
+            <button type="button" onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Account menu" className="press flex rounded-xl">
+              <Avatar name={user.username} kids={kids} size="sm" />
             </button>
             {menu && (
-              <div className="absolute right-0 mt-3 w-56 overflow-hidden rounded-md border border-white/10 bg-black/95 text-sm shadow-2xl">
-                <div className="border-b border-white/10 px-4 py-3 text-zinc-400">Signed in as {user.username}</div>
+              <div className="glass-strong pop-in absolute right-0 mt-3 w-60 overflow-hidden rounded-2xl text-sm" style={{ transformOrigin: "top right" }}>
+                <div className="flex items-center gap-3 border-b border-white/10 px-4 py-3">
+                  <Avatar name={user.username} kids={kids} size="sm" />
+                  <span className="min-w-0">
+                    <span className="block truncate font-semibold text-white">{user.username}</span>
+                    <span className="text-xs text-zinc-400">{user.role === "admin" ? "Admin" : kids ? "Kids" : "Family"}</span>
+                  </span>
+                </div>
                 {user.role === "admin" && <MenuLink to="/admin">Admin</MenuLink>}
                 <MenuLink to="/downloads">Downloads</MenuLink>
                 <MenuLink to="/account">Account</MenuLink>
                 <MenuLink to="/about">About</MenuLink>
                 <button type="button" onClick={onSignOut} className="block w-full border-t border-white/10 px-4 py-3 text-left hover:bg-white/10">
-                  Sign out
+                  Switch profile
                 </button>
               </div>
             )}
           </div>
         </nav>
       </header>
-      <main className="pb-[calc(4rem+env(safe-area-inset-bottom))] sm:pb-0">{children}</main>
-      <BottomTabs path={path} kids={kids} />
+      <main key={path} className="page-in pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-0">
+        {children}
+      </main>
+      <BottomTabs tabs={tabs} activeIndex={activeIndex} kids={kids} />
     </div>
   );
+}
+
+function sections(kids: boolean): [string, string][] {
+  return kids
+    ? [
+        ["/", "Home"],
+        ["/videos", "Videos"],
+        ["/shows", "Shows"],
+        ["/movies", "Movies"],
+        ["/mylist", "My List"],
+      ]
+    : [
+        ["/", "Home"],
+        ["/shows", "Shows"],
+        ["/movies", "Movies"],
+        ["/videos", "Videos"],
+        ["/mylist", "My List"],
+      ];
 }
 
 function MenuLink({ to, children }: { to: string; children: ReactNode }) {
@@ -112,44 +134,42 @@ const icons: Record<string, string> = {
   "/mylist": "M12 5v14M5 12h14",
 };
 
-/** Phone navigation: a tab bar along the bottom, like streaming apps. */
-function BottomTabs({ path, kids }: { path: string; kids: boolean }) {
-  const tabs: [string, string][] = kids
-    ? [
-        ["/", "Home"],
-        ["/videos", "Videos"],
-        ["/shows", "Shows"],
-        ["/movies", "Movies"],
-        ["/mylist", "My List"],
-      ]
-    : [
-        ["/", "Home"],
-        ["/shows", "Shows"],
-        ["/movies", "Movies"],
-        ["/videos", "Videos"],
-        ["/mylist", "My List"],
-      ];
+/** Phone navigation: a floating glass tab bar, like iOS. */
+function BottomTabs({ tabs, activeIndex, kids }: { tabs: [string, string][]; activeIndex: number; kids: boolean }) {
   return (
-    <nav
-      aria-label="Sections"
-      className="fixed inset-x-0 bottom-0 z-40 flex border-t border-white/10 bg-(--page-bg)/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden"
-    >
-      {tabs.map(([to, label]) => {
-        const active = to === "/" ? path === "/" : path.startsWith(to);
-        return (
-          <Link
-            key={to}
-            to={to}
-            aria-current={active ? "page" : undefined}
-            className={`flex h-16 flex-1 flex-col items-center justify-center gap-1 text-[0.7rem] ${active ? "font-semibold text-white" : "text-zinc-400"} ${kids ? "text-xs" : ""}`}
-          >
-            <svg viewBox="0 0 24 24" className={kids ? "size-7" : "size-6"} fill="none" stroke="currentColor" strokeWidth={active ? 2.2 : 1.7} aria-hidden="true">
-              <path d={icons[to]} strokeLinejoin="round" strokeLinecap="round" />
-            </svg>
-            {label}
-          </Link>
-        );
-      })}
+    <nav aria-label="Sections" className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 sm:hidden">
+      <div className="glass-strong relative flex rounded-[1.75rem] p-1.5">
+        {activeIndex >= 0 && (
+          <span
+            aria-hidden="true"
+            className="absolute top-1.5 bottom-1.5 rounded-[1.4rem] bg-white/15 shadow-[inset_0_1px_0_rgb(255_255_255/0.3)] transition-all duration-500 ease-[cubic-bezier(0.2,0.8,0.2,1)]"
+            style={{ left: `calc(${activeIndex} * (100% - 0.75rem) / ${tabs.length} + 0.375rem)`, width: `calc((100% - 0.75rem) / ${tabs.length})` }}
+          />
+        )}
+        {tabs.map(([to, label], i) => {
+          const active = i === activeIndex;
+          return (
+            <Link
+              key={to}
+              to={to}
+              aria-current={active ? "page" : undefined}
+              className={`press relative flex h-14 flex-1 flex-col items-center justify-center gap-0.5 ${kids ? "text-xs" : "text-[0.68rem]"} ${active ? "font-semibold text-white" : "text-zinc-400"}`}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                className={`transition-transform duration-300 ${active ? "scale-110" : ""} ${kids ? "size-7" : "size-6"}`}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={active ? 2.2 : 1.7}
+                aria-hidden="true"
+              >
+                <path d={icons[to]} strokeLinejoin="round" strokeLinecap="round" />
+              </svg>
+              {label}
+            </Link>
+          );
+        })}
+      </div>
     </nav>
   );
 }

@@ -56,7 +56,7 @@ export default function RemotePanel() {
               </a>
               <button
                 type="button"
-                className="min-h-11 rounded-md px-3 text-zinc-300 ring-1 ring-zinc-700"
+                className="min-h-11 rounded-full px-3 text-zinc-300 ring-1 ring-white/20"
                 onClick={() => void navigator.clipboard?.writeText(st.public_url!).then(() => setCopied(true))}
               >
                 {copied ? "Copied" : "Copy"}
@@ -106,7 +106,7 @@ export default function RemotePanel() {
             onChange={(e) => setKey(e.target.value)}
             placeholder="tskey-auth-..."
             aria-label="Tailscale auth key"
-            className="min-h-11 w-full rounded-lg bg-zinc-800 px-3 text-zinc-100 ring-1 ring-zinc-700"
+            className="min-h-11 w-full rounded-xl bg-black/30 px-3.5 text-zinc-100 ring-1 ring-white/15"
           />
           <Button type="submit">Turn on remote access</Button>
         </form>

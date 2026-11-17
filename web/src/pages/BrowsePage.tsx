@@ -11,23 +11,27 @@ import {
 import { useUser } from "../userContext";
 
 const select =
-  "min-h-11 min-w-0 flex-1 rounded-md border border-white/20 bg-black/60 px-3 text-sm text-zinc-100 hover:border-white/40 sm:flex-none";
+  "min-h-11 min-w-0 flex-1 rounded-full border border-white/15 bg-white/10 px-4 text-sm text-zinc-100 backdrop-blur-xl hover:bg-white/15 sm:flex-none";
 
 /** Posters for movies and shows, wide tiles for videos. */
 function Grid({ titles, wide = false }: { titles: Title[]; wide?: boolean }) {
   if (wide) {
     return (
       <div className="grid grid-cols-2 gap-x-[var(--tile-gap)] gap-y-5 sm:grid-cols-3 lg:grid-cols-4 min-[1400px]:grid-cols-5 min-[1900px]:grid-cols-6">
-        {titles.map((t) => (
-          <TitleCard key={t.id} title={t} shape="wide" />
+        {titles.map((t, i) => (
+          <div key={t.id} className="tile-in" style={{ ["--i" as string]: i }}>
+            <TitleCard title={t} shape="wide" />
+          </div>
         ))}
       </div>
     );
   }
   return (
     <div className="kids-grid grid grid-cols-3 gap-x-[var(--tile-gap)] gap-y-4 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 min-[1400px]:grid-cols-7 min-[1900px]:grid-cols-8">
-      {titles.map((t) => (
-        <TitleCard key={t.id} title={t} shape="poster" />
+      {titles.map((t, i) => (
+        <div key={t.id} className="tile-in" style={{ ["--i" as string]: i }}>
+          <TitleCard title={t} shape="poster" />
+        </div>
       ))}
     </div>
   );
@@ -219,7 +223,7 @@ export function SearchPage() {
         onChange={(e) => setText(e.target.value)}
         placeholder="Titles, actors, episode names"
         aria-label="Search"
-        className="mb-8 min-h-12 w-full max-w-3xl rounded-md border border-white/20 bg-black/60 px-4 text-lg text-zinc-100 placeholder:text-zinc-500 focus:border-white/60 focus:outline-none"
+        className="mb-8 min-h-14 w-full max-w-3xl rounded-full border border-white/15 bg-white/10 px-6 text-lg backdrop-blur-xl text-zinc-100 placeholder:text-zinc-500 focus:border-white/60 focus:outline-none"
       />
       {error && <p className="text-red-400">{error}</p>}
       {q && titles && titles.length === 0 && (

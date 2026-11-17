@@ -58,7 +58,7 @@ export default function LibraryPanel() {
   const videos = titles.filter((t) => t.section === "videos");
 
   return (
-    <section className="w-full max-w-3xl rounded-lg bg-[#1f1f1f] p-5 text-sm shadow-lg shadow-black/30 sm:p-6">
+    <section className="glass-strong page-in w-full max-w-3xl rounded-3xl p-5 text-sm sm:p-7">
       <div className="mb-4 flex items-center justify-between gap-4">
         <h2 className="font-semibold text-zinc-200">Library</h2>
         <button

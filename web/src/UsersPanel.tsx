@@ -169,7 +169,7 @@ function ViewerRow({ user, act }: { user: User; act: (fn: () => Promise<unknown>
             placeholder="New password (12+ characters)"
             value={pw}
             onChange={(e) => setPw(e.target.value)}
-            className="min-h-11 min-w-0 flex-1 rounded-lg bg-zinc-800 px-3 text-zinc-100 ring-1 ring-zinc-700"
+            className="min-h-11 min-w-0 flex-1 rounded-xl bg-black/30 px-3.5 text-zinc-100 ring-1 ring-white/15"
           />
           <Button type="submit">Save</Button>
         </form>
@@ -197,7 +197,7 @@ function AddViewer({ first, onAdded, onCancel }: { first: boolean; onAdded: (nam
     }
   };
   return (
-    <form onSubmit={submit} className="space-y-3 rounded-lg bg-zinc-800/40 p-4">
+    <form onSubmit={submit} className="space-y-3 rounded-2xl bg-white/5 p-4 ring-1 ring-white/10">
       <h3 className="font-semibold text-zinc-200">{first ? "Add a family account" : "Add another account"}</h3>
       <Field label="Username" value={username} onChange={(e) => setUsername(e.target.value)} required />
       <Field label="Password (12+ characters)" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required />

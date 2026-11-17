@@ -51,15 +51,15 @@ export default function HomePage() {
       <div className={hero ? "relative z-10 -mt-[12vw] sm:-mt-[8vw] lg:-mt-[6vw]" : ""}>
         {home.rows.map((row) => (
           <Row key={row.id} title={row.title}>
-            {row.items?.map((it) => (
-              <div key={it.file_id} className="tile">
+            {row.items?.map((it, i) => (
+              <div key={it.file_id} className="tile tile-in" style={{ ["--i" as string]: i }}>
                 <ContinueCard item={it} />
               </div>
             ))}
-            {row.titles?.map((t) => {
+            {row.titles?.map((t, i) => {
               const shape = row.id.startsWith("videos") ? "wide" : "poster";
               return (
-                <div key={t.id} className={shape === "wide" ? "tile" : "tile-poster"}>
+                <div key={t.id} className={`tile-in ${shape === "wide" ? "tile" : "tile-poster"}`} style={{ ["--i" as string]: i }}>
                   <TitleCard title={t} shape={shape} />
                 </div>
               );
@@ -74,7 +74,7 @@ export default function HomePage() {
 function Hero({ title }: { title: Title }) {
   return (
     <section className="relative h-[72svh] min-h-[420px] w-full overflow-hidden sm:h-[80vh] sm:max-h-[56.25vw] sm:min-h-[480px]">
-      <div className="absolute inset-0">
+      <div className="kenburns absolute inset-0">
         <WideArt src={wideArt(title)} id={title.id} name="" eager />
       </div>
       {/* Fades into the page like Netflix: dark at the bottom and on the left. */}
@@ -97,13 +97,13 @@ function Hero({ title }: { title: Title }) {
           <div className="mt-4 flex gap-3 sm:mt-6">
             <Link
               to={`/title/${title.id}?play=1`}
-              className="flex min-h-11 items-center gap-2 rounded-md bg-white px-5 text-base font-bold text-black hover:bg-white/80 sm:px-7 sm:text-lg"
+              className="press flex min-h-12 items-center gap-2 rounded-full bg-white px-6 text-base font-bold text-black shadow-[0_10px_30px_-10px_rgb(255_255_255/0.5)] hover:bg-white/85 sm:px-8 sm:text-lg"
             >
               <PlayIcon className="size-6" /> Play
             </Link>
             <Link
               to={`/title/${title.id}`}
-              className="flex min-h-11 items-center gap-2 rounded-md bg-zinc-500/60 px-5 text-base font-bold text-white backdrop-blur-sm hover:bg-zinc-500/45 sm:px-7 sm:text-lg"
+              className="flex min-h-11 items-center gap-2 glass-pill press px-5 text-base font-bold text-white hover:bg-white/20 sm:px-7 sm:text-lg"
             >
               <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                 <circle cx="12" cy="12" r="9" />
