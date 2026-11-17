@@ -129,17 +129,6 @@ type TitleListItem struct {
 	MetadataError string `json:"metadata_error,omitempty"`
 }
 
-// KidsCertifications are the US ratings kids accounts see automatically:
-// G movies and TV-Y, TV-Y7, TV-G shows.
-var KidsCertifications = []string{"G", "TV-Y", "TV-Y7", "TV-G"}
-
-// KidSafeSQL is true for titles a kids account may see (titles table
-// aliased t): an admin "allow" wins, an admin "deny" blocks, otherwise
-// collections in Media/Videos/Kids and titles rated G/TV-Y/TV-Y7/TV-G.
-// Everything unrated stays hidden.
-const KidSafeSQL = `COALESCE(t.kids_override, '') = 'allow' OR (COALESCE(t.kids_override, '') != 'deny' AND
-	(t.kids_folder = 1 OR COALESCE(t.certification, '') IN ('G', 'TV-Y', 'TV-Y7', 'TV-G')))`
-
 // titleCols are the columns scanned by scanTitle, for a titles table aliased t.
 const titleCols = `t.id, t.kind, t.name, COALESCE(t.year, 0), COALESCE(t.tmdb_id, 0), t.added_at,
 	COALESCE(t.overview, ''), COALESCE(t.rating, 0), t.genres, COALESCE(t.poster_path, ''),
@@ -147,7 +136,7 @@ const titleCols = `t.id, t.kind, t.name, COALESCE(t.year, 0), COALESCE(t.tmdb_id
 	COALESCE(t.metadata_fetched_at, ''),
 	COALESCE((SELECT m.id || ':' || m.mtime FROM media_files m WHERE m.title_id = t.id
 		AND m.thumb_path IS NOT NULL AND m.thumb_path != '' ORDER BY m.is_extra, m.rel_path LIMIT 1), ''),
-	t.section, COALESCE(t.certification, ''), COALESCE(t.kids_override, ''), (` + KidSafeSQL + `)`
+	t.section, COALESCE(t.certification, ''), '', 0` // kids rule and access are per account: see KidsRule
 
 type rowScanner interface{ Scan(dest ...any) error }
 

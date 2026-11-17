@@ -149,7 +149,7 @@ export const setInList = (titleId: number, inList: boolean) =>
   request<void>(inList ? "POST" : "DELETE", `/api/v1/titles/${titleId}/list`);
 
 export const setKidsOverride = (titleId: number, kids: "" | "allow" | "deny") =>
-  post<void>(`/api/v1/admin/titles/${titleId}/kids`, { kids });
+  post<void>(`/api/v1/titles/${titleId}/kids`, { kids });
 
 export const setWatched = (titleId: number, watched: boolean, fileId?: number) =>
   post<void>(`/api/v1/titles/${titleId}/watched`, { watched, file_id: fileId });

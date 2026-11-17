@@ -88,7 +88,14 @@ function Hero({ title }: { title: Title }) {
           </h1>
           <p className="mt-2 flex flex-wrap gap-x-3 text-sm text-zinc-200 drop-shadow sm:text-base">
             {title.year ? <span>{title.year}</span> : null}
-            {title.kind === "show" ? <span>{title.episodes} {title.section === "videos" ? "videos" : "episodes"}</span> : <span>Movie</span>}
+            {title.kind === "show" ? (
+              <span>
+                {title.episodes} {title.section === "videos" ? "video" : "episode"}
+                {title.episodes === 1 ? "" : "s"}
+              </span>
+            ) : (
+              <span>Movie</span>
+            )}
             {title.genres.slice(0, 2).map((g) => (
               <span key={g}>{g}</span>
             ))}

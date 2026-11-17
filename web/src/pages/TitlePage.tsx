@@ -131,7 +131,7 @@ export default function TitlePage({ id }: { id: number }) {
                 </button>
                 {t.kind === "movie" && t.play && <DownloadButton fileId={t.play.file_id} titleId={t.id} label={t.name} />}
               </div>
-              {user?.role === "admin" && user.admin_here && (
+              {user && !user.kids && (
                 <details className="group mt-4 max-w-md text-sm">
                   <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-zinc-400 hover:text-zinc-200">
                     <svg viewBox="0 0 24 24" className="size-4 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -141,7 +141,7 @@ export default function TitlePage({ id }: { id: number }) {
                     <span className={t.kids_allowed ? "text-green-400" : "text-zinc-500"}>{t.kids_allowed ? "(kids can watch)" : "(hidden from kids)"}</span>
                   </summary>
                   <KidsControl t={t} onDone={() => void load()} onError={setError} />
-                  {!isVideos && (
+                  {!isVideos && user.role === "admin" && user.admin_here && (
                     <div className="mt-4">
                       <p className="mb-1 text-zinc-500">Wrong poster or description? Pick the right one:</p>
                       <FixMatch title={t} onDone={() => void load()} />
@@ -288,16 +288,16 @@ function KidsControl({ t, onDone, onError }: { t: TitleDetail; onDone: () => voi
   return (
     <label className="mt-4 flex max-w-md flex-wrap items-center gap-2 text-sm text-zinc-400">
       <span>
-        Kids accounts: <span className={t.kids_allowed ? "text-green-400" : "text-amber-300"}>{t.kids_allowed ? "can watch" : "hidden"}</span>
+        Kids profiles on this account: <span className={t.kids_allowed ? "text-green-400" : "text-amber-300"}>{t.kids_allowed ? "can watch" : "hidden"}</span>
         {why}
       </span>
       <select
-        aria-label="Kids accounts"
+        aria-label="Kids profiles"
         value={t.kids_override ?? ""}
         onChange={(e) => void setKidsOverride(t.id, e.target.value as "" | "allow" | "deny").then(onDone, (err) => onError(errorMessage(err)))}
         className="min-h-11 rounded-full border border-white/15 bg-white/10 backdrop-blur-xl px-3 text-zinc-100"
       >
-        <option value="">Use the rating</option>
+        <option value="">Follow each kids profile's rating level</option>
         <option value="allow">Always allow for kids</option>
         <option value="deny">Always hide from kids</option>
       </select>

@@ -1,4 +1,4 @@
-import { hueFor, profileFace } from "./profiles";
+import { hueOf, profileFace } from "./profiles";
 
 /**
  * A glossy rounded square with a friendly face, colored per person. Kids
@@ -8,16 +8,16 @@ export default function Avatar({
   name,
   kids = false,
   size = "lg",
-  hue: fixedHue,
+  color = 0,
   className = "",
 }: {
   name: string;
   kids?: boolean;
   size?: "sm" | "lg";
-  hue?: number;
+  color?: number;
   className?: string;
 }) {
-  const hue = fixedHue ?? hueFor(name);
+  const hue = hueOf(color);
   const face = profileFace(name);
   const big = size === "lg";
   return (

@@ -11,13 +11,15 @@ import TitlePage from "./pages/TitlePage";
 import { matchPath, useLocation } from "./router";
 import { listSaved } from "./offline";
 import Intro, { markIntroPlayed, shouldPlayIntro } from "./Intro";
-import { listProfiles, rememberProfile } from "./profiles";
+import WhoIsWatching from "./WhoIsWatching";
 import Shell from "./Shell";
 import { UserContext } from "./userContext";
 
 export default function App() {
   const [status, setStatus] = useState<AuthStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // "pick": Who's watching (Switch profile); "manage": straight to editing.
+  const [choosing, setChoosing] = useState<"" | "pick" | "manage">("");
   const [intro, setIntro] = useState(
     () => shouldPlayIntro() && !location.pathname.startsWith("/watch/"),
   );
@@ -47,18 +49,13 @@ export default function App() {
     return onSignedOut(refresh);
   }, [refresh]);
 
-  // Keep this device's profile tile current (for example after the admin
-  // turns kids mode on), without adding accounts that chose not to be
-  // remembered.
-  const me = status?.user;
-  useEffect(() => {
-    if (me && listProfiles().some((p) => p.username === me.username))
-      rememberProfile({ username: me.username, kids: me.kids });
-  }, [me]);
-
   const overlay = intro && (
-    <Intro onDone={endIntro} kids={!!status?.user?.kids} />
+    <Intro onDone={endIntro} kids={!!status?.profile?.kids} />
   );
+  const signOut = () => {
+    setChoosing("");
+    void logout().finally(refresh);
+  };
 
   if (error) {
     // Offline (or the PC is off): saved videos still play.
@@ -99,22 +96,51 @@ export default function App() {
         />
       </>
     );
+  if (!status.profile || choosing)
+    return (
+      <>
+        {overlay}
+        <WhoIsWatching
+          key={choosing}
+          startManaging={choosing === "manage"}
+          onChosen={() => {
+            setChoosing("");
+            refresh();
+          }}
+          onSignOut={signOut}
+        />
+      </>
+    );
+  // The app sees the profile: kids look and kids rules follow it.
+  const me: User = {
+    ...status.user,
+    kids: status.profile.kids,
+    profile: status.profile,
+    admin_here: status.admin_here !== false,
+  };
   return (
     <>
       {overlay}
-      <UserContext.Provider
-        value={{ ...status.user, admin_here: status.admin_here !== false }}
-      >
+      <UserContext.Provider value={me}>
         <Routes
-          user={{ ...status.user, admin_here: status.admin_here !== false }}
-          onSignOut={() => void logout().finally(refresh)}
+          user={me}
+          onSignOut={signOut}
+          onSwitch={(mode) => setChoosing(mode)}
         />
       </UserContext.Provider>
     </>
   );
 }
 
-function Routes({ user, onSignOut }: { user: User; onSignOut: () => void }) {
+function Routes({
+  user,
+  onSignOut,
+  onSwitch,
+}: {
+  user: User;
+  onSignOut: () => void;
+  onSwitch: (mode: "pick" | "manage") => void;
+}) {
   const { path } = useLocation();
   let m: Record<string, string> | null;
 
@@ -139,7 +165,7 @@ function Routes({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   else page = <p className="gutter pt-24 text-zinc-400">Page not found.</p>;
 
   return (
-    <Shell user={user} onSignOut={onSignOut}>
+    <Shell user={user} onSignOut={onSignOut} onSwitch={onSwitch}>
       {page}
     </Shell>
   );

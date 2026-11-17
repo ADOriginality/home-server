@@ -3,7 +3,19 @@ import type { User } from "./auth";
 import Avatar from "./Avatar";
 import { Link, useLocation } from "./router";
 
-export default function Shell({ user, onSignOut, children }: { user: User; onSignOut: () => void; children: ReactNode }) {
+export default function Shell({
+  user,
+  onSignOut,
+  onSwitch,
+  children,
+}: {
+  user: User;
+  onSignOut: () => void;
+  onSwitch: (mode: "pick" | "manage") => void;
+  children: ReactNode;
+}) {
+  const who = user.profile?.name ?? user.username;
+  const color = user.profile?.color ?? 0;
   const { path } = useLocation();
   const kids = !!user.kids;
   const [menu, setMenu] = useState(false);
@@ -69,24 +81,28 @@ export default function Shell({ user, onSignOut, children }: { user: User; onSig
           </Link>
           <div className="relative shrink-0">
             <button type="button" onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Account menu" className="press flex rounded-xl">
-              <Avatar name={user.username} kids={kids} size="sm" />
+              <Avatar name={who} kids={kids} color={color} size="sm" />
             </button>
             {menu && (
               <div className="glass-strong pop-in absolute right-0 mt-3 w-60 overflow-hidden rounded-2xl text-sm" style={{ transformOrigin: "top right" }}>
                 <div className="flex items-center gap-3 border-b border-white/10 px-4 py-3">
-                  <Avatar name={user.username} kids={kids} size="sm" />
+                  <Avatar name={who} kids={kids} color={color} size="sm" />
                   <span className="min-w-0">
-                    <span className="block truncate font-semibold text-white">{user.username}</span>
-                    <span className="text-xs text-zinc-400">{user.role === "admin" ? "Admin" : kids ? "Kids" : "Family"}</span>
+                    <span className="block truncate font-semibold text-white">{who}</span>
+                    <span className="text-xs text-zinc-400">{kids ? "Kids profile" : `Signed in as ${user.username}`}</span>
                   </span>
                 </div>
-                {user.role === "admin" && <MenuLink to="/admin">Admin</MenuLink>}
+                <MenuButton onClick={() => onSwitch("pick")}>Switch profile</MenuButton>
+                {!kids && <MenuButton onClick={() => onSwitch("manage")}>Manage profiles</MenuButton>}
+                {user.role === "admin" && !kids && <MenuLink to="/admin">Admin</MenuLink>}
                 <MenuLink to="/downloads">Downloads</MenuLink>
-                <MenuLink to="/account">Account</MenuLink>
+                {!kids && <MenuLink to="/account">Account</MenuLink>}
                 <MenuLink to="/about">About</MenuLink>
-                <button type="button" onClick={onSignOut} className="block w-full border-t border-white/10 px-4 py-3 text-left hover:bg-white/10">
-                  Switch profile
-                </button>
+                {!kids && (
+                  <button type="button" onClick={onSignOut} className="block w-full border-t border-white/10 px-4 py-3 text-left text-zinc-400 hover:bg-white/10">
+                    Sign out of this device
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -116,6 +132,14 @@ function sections(kids: boolean): [string, string][] {
         ["/videos", "Videos"],
         ["/mylist", "My List"],
       ];
+}
+
+function MenuButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className="block w-full px-4 py-3 text-left hover:bg-white/10">
+      {children}
+    </button>
+  );
 }
 
 function MenuLink({ to, children }: { to: string; children: ReactNode }) {

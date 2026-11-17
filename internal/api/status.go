@@ -40,8 +40,8 @@ func (d Deps) adminStatus(w http.ResponseWriter, r *http.Request) {
 		out["remote"] = d.Remote.Status()
 	}
 	if d.Library != nil {
-		rows, err := d.DB.QueryContext(r.Context(), `SELECT u.username, w.media_file_id, w.updated_at
-			FROM watch_progress w JOIN users u ON u.id = w.user_id
+		rows, err := d.DB.QueryContext(r.Context(), `SELECT p.name, w.media_file_id, w.updated_at
+			FROM watch_progress w JOIN profiles p ON p.id = w.profile_id
 			WHERE w.updated_at >= ? ORDER BY w.updated_at DESC LIMIT 10`,
 			time.Now().Add(-2*time.Minute).UTC().Format(time.RFC3339))
 		if err == nil {

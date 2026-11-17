@@ -164,6 +164,11 @@ func (s *Service) CreateUser(ctx context.Context, username, password, role strin
 		return User{}, err
 	}
 	id, _ := res.LastInsertId()
+	// Every account starts with one grown up profile named after it.
+	if _, err := s.DB.ExecContext(ctx, `INSERT INTO profiles (user_id, name, color, created_at) VALUES (?, ?, ?, ?)`,
+		id, username, id%8, now); err != nil {
+		return User{}, err
+	}
 	return s.GetUser(ctx, id)
 }
 

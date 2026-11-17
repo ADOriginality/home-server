@@ -39,13 +39,22 @@ Tools\          HandBrake portable and other helpers
 Everything stays on this drive. Nothing is installed on the computer, so the
 drive works the same under any drive letter on any Windows 10 or 11 PC.
 
-Kids accounts
--------------
-In Admin, Accounts, choose "Add another account" and tick "Kids account".
-A kids account only sees G movies, TV-Y, TV-Y7 and TV-G shows, videos in
-Media\Videos\Kids, and titles you set to "Always allow for kids". Anything
-without a rating stays hidden. The server enforces this, so a copied link
-does not get around it.
+Profiles and kids
+-----------------
+One sign in covers the whole family. After signing in, "Who's watching?"
+shows the account's profiles (up to 6). Each profile has its own Continue
+Watching and My List.
+
+Add a kids profile with Manage profiles and pick what it can watch:
+  Little kids   G movies and TV-Y shows
+  Kids          adds TV-Y7 and TV-G
+  Older kids    adds PG movies and TV-PG shows
+  Teens         adds PG-13 movies and TV-14 shows
+Videos in Media\Videos\Kids are always allowed, and anything without a
+rating stays hidden. To allow or hide one title, open it from a grown up
+profile and use Manage this title. Leaving a kids profile needs the
+account password, and grown up profiles can be locked with a 4 digit PIN.
+The server enforces all of this, so a copied link does not get around it.
 
 Data saver
 ----------

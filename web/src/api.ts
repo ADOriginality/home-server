@@ -41,6 +41,8 @@ export async function request<T>(method: string, url: string, body?: unknown): P
     const e = (data as { error?: { code?: string; message?: string; until?: string } } | null)?.error;
     const err = new ApiError(res.status, e?.code ?? "error", e?.message ?? `Server returned ${res.status}`, e?.until);
     if (res.status === 401 && !url.includes("/auth/")) signedOutListeners.forEach((fn) => fn());
+    // This device has not picked who is watching: show "Who's watching?".
+    if (res.status === 409 && e?.code === "choose_profile") signedOutListeners.forEach((fn) => fn());
     throw err;
   }
   return data as T;
@@ -49,6 +51,7 @@ export async function request<T>(method: string, url: string, body?: unknown): P
 export const get = <T>(url: string) => request<T>("GET", url);
 export const post = <T>(url: string, body?: unknown) => request<T>("POST", url, body);
 export const patch = <T>(url: string, body?: unknown) => request<T>("PATCH", url, body);
+export const del = <T>(url: string) => request<T>("DELETE", url);
 
 export function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e);

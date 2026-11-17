@@ -1,4 +1,5 @@
 import { get, post } from "./api";
+import type { Profile } from "./profiles";
 
 export interface User {
   id: number;
@@ -12,6 +13,8 @@ export interface User {
   locked_until?: string;
   /** Set by the app: admin changes work from this address. */
   admin_here?: boolean;
+  /** Set by the app: who is watching on this device. */
+  profile?: Profile;
 }
 
 export interface AuthStatus {
@@ -21,6 +24,8 @@ export interface AuthStatus {
   login_paused_until?: string;
   /** False on the public internet address, where admin changes are off. */
   admin_here?: boolean;
+  /** Who this device watches as; null shows "Who's watching?". */
+  profile?: Profile | null;
 }
 
 export interface Attempt {
