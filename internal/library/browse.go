@@ -95,6 +95,7 @@ type PlayFile struct {
 	RelPath     string          `json:"-"`
 	TitleID     int64           `json:"title_id"`
 	Kind        string          `json:"kind"`
+	Section     string          `json:"section"`
 	TitleName   string          `json:"title_name"`
 	Season      int             `json:"season,omitempty"`
 	Episode     int             `json:"episode,omitempty"`
@@ -112,6 +113,13 @@ type PlayFile struct {
 
 // Label is a short human description, e.g. "The Office S2 E3: The Dundies".
 func (p PlayFile) Label() string {
+	if p.Section == "videos" {
+		// Clips have no seasons: "Sign Language: Colors".
+		if p.EpisodeName != "" {
+			return p.TitleName + ": " + p.EpisodeName
+		}
+		return p.TitleName
+	}
 	if p.Kind == "show" && p.Episode > 0 {
 		l := fmt.Sprintf("%s S%d E%d", p.TitleName, p.Season, p.Episode)
 		if p.EpisodeName != "" {
@@ -131,7 +139,7 @@ func (s *Scanner) GetPlayFile(ctx context.Context, fileID int64) (PlayFile, erro
 	var audio, subs, backdrop, fetched, thumb string
 	var mtime int64
 	err := s.DB.QueryRowContext(ctx, `
-		SELECT m.id, m.rel_path, COALESCE(m.title_id, 0), COALESCE(t.kind, ''), COALESCE(t.name, ''),
+		SELECT m.id, m.rel_path, COALESCE(m.title_id, 0), COALESCE(t.kind, ''), COALESCE(t.section, ''), COALESCE(t.name, ''),
 			COALESCE(se.season_number, 0), COALESCE(e.episode_number, 0), COALESCE(e.name, ''), m.part,
 			COALESCE(m.duration_s, 0), COALESCE(m.video_codec, ''), m.audio_codecs, m.subtitle_tracks,
 			COALESCE(t.backdrop_path, ''), COALESCE(t.metadata_fetched_at, ''), m.size,
@@ -140,7 +148,7 @@ func (s *Scanner) GetPlayFile(ctx context.Context, fileID int64) (PlayFile, erro
 		LEFT JOIN titles t ON t.id = m.title_id
 		LEFT JOIN episodes e ON e.id = m.episode_id
 		LEFT JOIN seasons se ON se.id = e.season_id
-		WHERE m.id = ?`, fileID).Scan(&p.ID, &p.RelPath, &p.TitleID, &p.Kind, &p.TitleName, &p.Season, &p.Episode,
+		WHERE m.id = ?`, fileID).Scan(&p.ID, &p.RelPath, &p.TitleID, &p.Kind, &p.Section, &p.TitleName, &p.Season, &p.Episode,
 		&p.EpisodeName, &p.Part, &p.DurationS, &p.VideoCodec, &audio, &subs, &backdrop, &fetched, &p.Size,
 		&thumb, &mtime)
 	if errors.Is(err, sql.ErrNoRows) {

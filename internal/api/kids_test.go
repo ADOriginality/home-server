@@ -93,6 +93,9 @@ func TestMyListAPI(t *testing.T) {
 	if rec := do(h, "GET", "/home", local, nil); !strings.Contains(rec.Body.String(), `"id":"mylist"`) {
 		t.Fatalf("home: %s", rec.Body)
 	}
+	if rec := do(h, "GET", "/mylist", local, nil); !strings.Contains(rec.Body.String(), `"name":"Up Show"`) {
+		t.Fatalf("mylist: %s", rec.Body)
+	}
 	if rec := asAdmin(h, "DELETE", "/titles/1/list", ""); rec.Code != 204 {
 		t.Fatalf("remove: %d", rec.Code)
 	}

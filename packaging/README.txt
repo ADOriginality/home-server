@@ -32,11 +32,20 @@ config\         settings (created on first start: driveflix.yaml)
 data\           database, posters, logs (created on first start)
 Media\Movies\   movies:  Title (Year)\Title (Year).mp4  (MP4, H.264 + AAC)
 Media\Shows\    shows:   Show (Year)\Season 01\Show (Year) - S01E01.mp4
+Media\Videos\   other videos, one folder per collection (Kids\ for kids accounts)
 Rips\           raw rips waiting to be converted
 Tools\          HandBrake portable and other helpers
 
 Everything stays on this drive. Nothing is installed on the computer, so the
 drive works the same under any drive letter on any Windows 10 or 11 PC.
+
+Kids accounts
+-------------
+In Admin, Accounts, choose "Add another account" and tick "Kids account".
+A kids account only sees G movies, TV-Y, TV-Y7 and TV-G shows, videos in
+Media\Videos\Kids, and titles you set to "Always allow for kids". Anything
+without a rating stays hidden. The server enforces this, so a copied link
+does not get around it.
 
 Updating
 --------

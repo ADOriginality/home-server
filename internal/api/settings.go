@@ -48,8 +48,7 @@ func (d Deps) settings() (settingsOut, error) {
 	out.TMDBKeySet = key != ""
 	out.TMDBKeyHint = keyHint(key)
 	out.RestartNeeded = c.Server.BindLAN != d.Config.Server.BindLAN ||
-		c.Library.RescanMinutes != d.Config.Library.RescanMinutes ||
-		c.Server.Port != d.Config.Server.Port
+		c.Library.RescanMinutes != d.Config.Library.RescanMinutes
 	return out, nil
 }
 

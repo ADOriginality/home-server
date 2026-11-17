@@ -20,7 +20,7 @@ echo "==> Building web UI"
 
 echo "==> Assembling $OUT"
 rm -rf dist/drive
-mkdir -p "$OUT"/{bin,Media/Movies,Media/Shows,Rips,Tools}
+mkdir -p "$OUT"/{bin,Media/Movies,Media/Shows,Media/Videos/Kids,Rips,Tools}
 
 echo "==> Compiling DriveFlix.exe (version $VERSION)"
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
@@ -31,6 +31,7 @@ cp "packaging/Start DriveFlix.bat" "$OUT/"
 cp packaging/README.txt "$OUT/README.txt"
 cp packaging/movies-README.txt "$OUT/Media/Movies/README.txt"
 cp packaging/shows-README.txt "$OUT/Media/Shows/README.txt"
+cp packaging/videos-README.txt "$OUT/Media/Videos/README.txt"
 cp packaging/rips-README.txt "$OUT/Rips/README.txt"
 
 size=$(wc -c < "$OUT/DriveFlix.exe")

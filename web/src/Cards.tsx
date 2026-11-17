@@ -55,7 +55,8 @@ export function TitleCard({ title }: { title: Title }) {
         {title.year ? <span>{title.year}</span> : null}
         {title.kind === "show" ? (
           <span>
-            {title.episodes} episode{title.episodes === 1 ? "" : "s"}
+            {title.episodes} {title.section === "videos" ? "video" : "episode"}
+            {title.episodes === 1 ? "" : "s"}
           </span>
         ) : null}
         {title.genres[0] ? <span className="truncate">{title.genres[0]}</span> : null}

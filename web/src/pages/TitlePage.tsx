@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { errorMessage } from "../api";
 import { PlayIcon, ProgressBar, WideArt } from "../Cards";
-import { fetchTitle, setWatched, wideArt, type Episode, type TitleDetail } from "../catalog";
+import { fetchTitle, setInList, setKidsOverride, setWatched, wideArt, type Episode, type TitleDetail } from "../catalog";
 import DownloadButton from "../DownloadButton";
 import FixMatch from "../FixMatch";
 import { useUser } from "../userContext";
@@ -41,13 +41,18 @@ export default function TitlePage({ id }: { id: number }) {
   const art = t.backdrop_url ?? firstThumb;
   const runtime = t.runtime_min ? `${Math.floor(t.runtime_min / 60) ? `${Math.floor(t.runtime_min / 60)}h ` : ""}${t.runtime_min % 60}m` : "";
   const toggleWatched = () => void setWatched(t.id, !t.watched).then(load, (e) => setError(errorMessage(e)));
+  const toggleList = () => void setInList(t.id, !t.in_list).then(load, (e) => setError(errorMessage(e)));
+  const isVideos = t.section === "videos";
+  const unit = isVideos ? "video" : "episode";
+  const videoCount = seasons.reduce((n, s) => n + s.episodes.length, 0);
+  const short = (label: string) => label.replace(t.name + (t.section === "videos" ? ": " : " "), "");
   const playLabel = t.play
     ? t.play.resume
       ? t.kind === "show"
-        ? `Resume ${t.play.label.replace(t.name + " ", "")}`
+        ? `Resume ${short(t.play.label)}`
         : `Resume from ${formatTime(t.play.position_s)}`
       : t.kind === "show"
-        ? `Play ${t.play.label.replace(t.name + " ", "")}`
+        ? `Play ${short(t.play.label)}`
         : "Play"
     : "";
 
@@ -57,7 +62,7 @@ export default function TitlePage({ id }: { id: number }) {
         <div className="absolute inset-0">
           <WideArt src={art} id={t.id} name="" eager />
         </div>
-        <div className="absolute inset-0 bg-gradient-to-t from-[#141414] via-[#141414]/55 to-black/20" />
+        <div className="absolute inset-0 bg-gradient-to-t from-(--page-bg) via-(--page-bg)/55 to-black/20" />
         <div className="absolute inset-0 hidden bg-gradient-to-r from-black/85 via-black/40 to-transparent md:block" />
         <div className="gutter relative flex min-h-[70svh] items-end pt-28 pb-8 sm:min-h-[78vh] sm:pb-12">
           <div className="flex items-end gap-8">
@@ -68,9 +73,15 @@ export default function TitlePage({ id }: { id: number }) {
               <h1 className="text-[clamp(2rem,5.5vw,4.5rem)] leading-[1.05] font-black tracking-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.6)]">{t.name}</h1>
               <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-zinc-300 sm:text-base">
                 {t.rating ? <span className="font-semibold text-green-400">{Math.round(t.rating * 10)}% rating</span> : null}
+                {t.certification && <span className="rounded border border-white/40 px-1.5 text-xs leading-5 text-zinc-200">{t.certification}</span>}
                 {t.year && <span>{t.year}</span>}
                 {runtime && <span>{runtime}</span>}
-                {t.kind === "show" && (
+                {isVideos && (
+                  <span>
+                    {videoCount} video{videoCount === 1 ? "" : "s"}
+                  </span>
+                )}
+                {t.kind === "show" && !isVideos && (
                   <span>
                     {seasons.filter((s) => s.number > 0).length || seasons.length} season{(seasons.filter((s) => s.number > 0).length || seasons.length) === 1 ? "" : "s"}
                   </span>
@@ -101,9 +112,21 @@ export default function TitlePage({ id }: { id: number }) {
                   </svg>
                   {t.watched ? "Watched" : "Mark watched"}
                 </button>
+                <button
+                  type="button"
+                  onClick={toggleList}
+                  aria-pressed={!!t.in_list}
+                  className="flex min-h-11 items-center gap-2 rounded-md bg-zinc-500/50 px-5 font-semibold backdrop-blur-sm hover:bg-zinc-500/35"
+                >
+                  <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+                    {t.in_list ? <path d="M5 12l5 5L20 7" /> : <path d="M12 5v14M5 12h14" />}
+                  </svg>
+                  My List
+                </button>
                 {t.kind === "movie" && t.play && <DownloadButton fileId={t.play.file_id} titleId={t.id} label={t.name} />}
               </div>
-              {user?.role === "admin" && (
+              {user?.role === "admin" && <KidsControl t={t} onDone={() => void load()} onError={setError} />}
+              {user?.role === "admin" && !isVideos && (
                 <div className="mt-4 max-w-md text-sm">
                   <p className="mb-1 text-zinc-500">Wrong poster or description? Pick the right one:</p>
                   <FixMatch title={t} onDone={() => void load()} />
@@ -123,7 +146,7 @@ export default function TitlePage({ id }: { id: number }) {
       {seasons.length > 0 && current && (
         <section className="gutter mt-2">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-xl font-bold sm:text-2xl">Episodes</h2>
+            <h2 className="text-xl font-bold sm:text-2xl">{isVideos ? "Videos" : "Episodes"}</h2>
             {seasons.length > 1 && (
               <select
                 aria-label="Season"
@@ -141,7 +164,7 @@ export default function TitlePage({ id }: { id: number }) {
           </div>
           <ol className="divide-y divide-white/10 border-y border-white/10">
             {current.episodes.map((e) => (
-              <EpisodeRow key={e.id} ep={e} titleId={t.id} fallbackArt={wideArt(t)} />
+              <EpisodeRow key={e.id} ep={e} titleId={t.id} fallbackArt={wideArt(t)} unit={unit} />
             ))}
           </ol>
         </section>
@@ -197,7 +220,8 @@ function PlayOverlay() {
   );
 }
 
-function EpisodeRow({ ep, titleId, fallbackArt }: { ep: Episode; titleId: number; fallbackArt?: string }) {
+function EpisodeRow({ ep, titleId, fallbackArt, unit }: { ep: Episode; titleId: number; fallbackArt?: string; unit: "episode" | "video" }) {
+  const Unit = unit === "video" ? "Video" : "Episode";
   const file = ep.files[0];
   if (!file) return null;
   const p = file.progress;
@@ -208,7 +232,7 @@ function EpisodeRow({ ep, titleId, fallbackArt }: { ep: Episode; titleId: number
       <span className="hidden w-8 shrink-0 text-center text-2xl text-zinc-500 sm:block">{label}</span>
       <Link to={`/watch/${file.id}`} className="group flex min-w-0 flex-1 items-center gap-3 rounded-md py-4 sm:gap-5">
         <div className="relative aspect-video w-32 shrink-0 overflow-hidden rounded-md bg-zinc-900 sm:w-44 lg:w-56">
-          <WideArt src={ep.still_url ?? file.thumb_url ?? fallbackArt} id={titleId * 1000 + ep.id} name={`Episode ${label}`} />
+          <WideArt src={ep.still_url ?? file.thumb_url ?? fallbackArt} id={titleId * 1000 + ep.id} name={`${Unit} ${label}`} />
           <PlayOverlay />
           <div className="absolute inset-x-0 bottom-0">
             <ProgressBar value={p?.completed ? 1 : fraction(p?.position_s, p?.duration_s || file.duration_s)} />
@@ -218,7 +242,7 @@ function EpisodeRow({ ep, titleId, fallbackArt }: { ep: Episode; titleId: number
           <div className="flex items-baseline justify-between gap-3">
             <h3 className="truncate font-semibold text-zinc-100 sm:text-lg">
               <span className="sm:hidden">{label}. </span>
-              {ep.name || `Episode ${label}`}
+              {ep.name || `${Unit} ${label}`}
             </h3>
             {minutes > 0 && <span className="shrink-0 text-sm text-zinc-400">{minutes}m</span>}
           </div>
@@ -227,8 +251,39 @@ function EpisodeRow({ ep, titleId, fallbackArt }: { ep: Episode; titleId: number
         </div>
       </Link>
       <div className="shrink-0">
-        <DownloadButton fileId={file.id} label={ep.name ? `Episode ${label}: ${ep.name}` : `Episode ${label}`} compact />
+        <DownloadButton fileId={file.id} label={ep.name ? (unit === "video" ? ep.name : `Episode ${label}: ${ep.name}`) : `${Unit} ${label}`} compact />
       </div>
     </li>
+  );
+}
+
+/** Admin only: who can see this title on kids accounts. */
+function KidsControl({ t, onDone, onError }: { t: TitleDetail; onDone: () => void; onError: (m: string) => void }) {
+  const why = t.kids_override
+    ? ""
+    : t.kids_allowed
+      ? t.certification
+        ? ` (rated ${t.certification})`
+        : " (in a Kids folder)"
+      : t.certification
+        ? ` (rated ${t.certification})`
+        : " (no rating)";
+  return (
+    <label className="mt-4 flex max-w-md flex-wrap items-center gap-2 text-sm text-zinc-400">
+      <span>
+        Kids accounts: <span className={t.kids_allowed ? "text-green-400" : "text-amber-300"}>{t.kids_allowed ? "can watch" : "hidden"}</span>
+        {why}
+      </span>
+      <select
+        aria-label="Kids accounts"
+        value={t.kids_override ?? ""}
+        onChange={(e) => void setKidsOverride(t.id, e.target.value as "" | "allow" | "deny").then(onDone, (err) => onError(errorMessage(err)))}
+        className="min-h-11 rounded-md border border-white/25 bg-[#242424] px-3 text-zinc-100"
+      >
+        <option value="">Use the rating</option>
+        <option value="allow">Always allow for kids</option>
+        <option value="deny">Always hide from kids</option>
+      </select>
+    </label>
   );
 }

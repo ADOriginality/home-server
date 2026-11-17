@@ -54,7 +54,8 @@ export default function LibraryPanel() {
   };
 
   const movies = titles.filter((t) => t.kind === "movie");
-  const shows = titles.filter((t) => t.kind === "show");
+  const shows = titles.filter((t) => t.kind === "show" && t.section !== "videos");
+  const videos = titles.filter((t) => t.section === "videos");
 
   return (
     <section className="w-full max-w-3xl rounded-lg bg-[#1f1f1f] p-5 text-sm shadow-lg shadow-black/30 sm:p-6">
@@ -84,9 +85,7 @@ export default function LibraryPanel() {
           {summary.metadata_running && <p className="mb-2 text-zinc-400">Fetching posters and descriptions...</p>}
           {!summary.tmdb_configured && (
             <p className="mb-2 text-zinc-400">
-              Posters and descriptions are off. Add your free TMDB API key as <code className="text-zinc-200">api_key</code> under{" "}
-              <code className="text-zinc-200">tmdb:</code> in <code className="text-zinc-200">config\driveflix.yaml</code>, then restart
-              DriveFlix.
+              Posters and descriptions are off. Paste your free TMDB API key in Settings below.
             </p>
           )}
           <div className="mb-5" />
@@ -100,6 +99,7 @@ export default function LibraryPanel() {
 
           <TitleList heading="Movies" items={movies} detail={() => ""} />
           <TitleList heading="Shows" items={shows} detail={showSize} />
+          <TitleList heading="Videos" items={videos} detail={(t) => `${t.episodes} video${t.episodes === 1 ? "" : "s"}`} />
 
           {summary.needs_match.length > 0 && (
             <div className="mb-5 rounded-lg bg-amber-950/40 p-3 ring-1 ring-amber-900/60">

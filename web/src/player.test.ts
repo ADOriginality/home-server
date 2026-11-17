@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectCaps, formatTime, fraction, keyAction, shouldSave, showNextCard } from "./player";
+import { detectCaps, formatTime, fraction, keyAction, loadPrefs, pickSubtitle, savePrefs, shouldSave, showNextCard } from "./player";
 import { matchPath } from "./router";
 
 describe("player helpers", () => {
@@ -56,5 +56,50 @@ describe("router", () => {
     expect(matchPath("/movies", "/movies")).toEqual({});
     expect(matchPath("/watch/:file", "/movies")).toBe(null);
     expect(matchPath("/", "/")).toEqual({});
+  });
+});
+
+describe("player preferences", () => {
+  const memory = () => {
+    const m = new Map<string, string>();
+    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+  };
+
+  it("remembers volume and subtitles, ignoring junk", () => {
+    const store = memory();
+    expect(loadPrefs(store)).toEqual({ volume: 1, muted: false, subtitles: "off" });
+    savePrefs({ volume: 0.4 }, store);
+    savePrefs({ subtitles: "en" }, store);
+    expect(loadPrefs(store)).toEqual({ volume: 0.4, muted: false, subtitles: "en" });
+    store.setItem("driveflix.player", "{not json");
+    expect(loadPrefs(store).volume).toBe(1);
+    store.setItem("driveflix.player", JSON.stringify({ volume: 7, muted: "yes" }));
+    expect(loadPrefs(store)).toEqual({ volume: 1, muted: false, subtitles: "off" });
+  });
+
+  it("works when storage throws", () => {
+    const broken = {
+      getItem: () => {
+        throw new Error("blocked");
+      },
+      setItem: () => {
+        throw new Error("blocked");
+      },
+    };
+    expect(loadPrefs(broken).volume).toBe(1);
+    expect(() => savePrefs({ volume: 0.2 }, broken)).not.toThrow();
+  });
+
+  it("picks the remembered subtitle language", () => {
+    const subs = [
+      { id: "x0", language: "en", forced: true },
+      { id: "x1", language: "en" },
+      { id: "e2", language: "es" },
+    ];
+    expect(pickSubtitle(subs, "en")).toBe("x1");
+    expect(pickSubtitle(subs, "es")).toBe("e2");
+    expect(pickSubtitle(subs, "fr")).toBe("x0");
+    expect(pickSubtitle(subs, "off")).toBe("x0");
+    expect(pickSubtitle([{ id: "x0", language: "en" }], "off")).toBe("off");
   });
 });

@@ -491,3 +491,14 @@ func (d Deps) setKidsOverride(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+func (d Deps) myList(w http.ResponseWriter, r *http.Request) {
+	u, _ := CurrentUser(r.Context())
+	list, err := d.Library.MyList(r.Context(), u.ID, u.Kids)
+	if err != nil {
+		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	WriteJSON(w, http.StatusOK, map[string]any{"titles": list})
+}

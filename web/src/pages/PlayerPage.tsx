@@ -3,8 +3,9 @@ import { errorMessage } from "../api";
 import { PlayIcon } from "../Cards";
 import { fetchPlayback, saveProgress, type Playback } from "../catalog";
 import { attachStream } from "../hls";
-import { detectCaps, formatTime, keyAction, shouldSave, showNextCard } from "../player";
+import { detectCaps, formatTime, keyAction, loadPrefs, pickSubtitle, savePrefs, shouldSave, showNextCard, SPEEDS } from "../player";
 import { navigate } from "../router";
+import { useUser } from "../userContext";
 
 function browserCaps(): string {
   const v = document.createElement("video");
@@ -12,6 +13,8 @@ function browserCaps(): string {
 }
 
 type FsVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
+
+const pipSupported = typeof document !== "undefined" && "pictureInPictureEnabled" in document && document.pictureInPictureEnabled;
 
 export default function PlayerPage({ fileId }: { fileId: number }) {
   const [pb, setPb] = useState<Playback | null>(null);
@@ -23,7 +26,9 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
   const [captions, setCaptions] = useState<string>("off");
-  const [menu, setMenu] = useState(false);
+  const [menu, setMenu] = useState<"" | "subs" | "speed">("");
+  const [speed, setSpeed] = useState(1);
+  const kids = !!useUser()?.kids;
   const [controls, setControls] = useState(true);
   const [buffering, setBuffering] = useState(false);
   const video = useRef<FsVideo>(null);
@@ -41,8 +46,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
         if (!live) return;
         setPb(p);
         setAskResume(p.resume_s > 0);
-        const forced = p.subtitles.find((s) => s.forced);
-        setCaptions(forced ? forced.id : "off");
+        setCaptions(pickSubtitle(p.subtitles, loadPrefs().subtitles));
       },
       (e) => live && setError(errorMessage(e)),
     );
@@ -93,6 +97,35 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
     v.textTracks.addEventListener?.("addtrack", apply);
     return () => v.textTracks.removeEventListener?.("addtrack", apply);
   }, [captions, pb]);
+
+  // Start at the volume used last time on this device.
+  useEffect(() => {
+    const v = video.current;
+    if (!v || !pb) return;
+    const prefs = loadPrefs();
+    v.volume = prefs.volume;
+    v.muted = prefs.muted;
+  }, [pb]);
+
+  useEffect(() => {
+    if (video.current) video.current.playbackRate = speed;
+  }, [speed, pb]);
+
+  const chooseCaptions = useCallback(
+    (id: string) => {
+      setCaptions(id);
+      const s = pb?.subtitles.find((x) => x.id === id);
+      savePrefs({ subtitles: id === "off" || !s ? "off" : (s.language ?? "") });
+    },
+    [pb],
+  );
+
+  const pip = useCallback(() => {
+    const v = video.current;
+    if (!v) return;
+    if (document.pictureInPictureElement) void document.exitPictureInPicture().catch(() => undefined);
+    else void v.requestPictureInPicture?.().catch(() => undefined);
+  }, []);
 
   const poke = useCallback(() => {
     setControls(true);
@@ -152,13 +185,13 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
           fullscreen();
           break;
         case "captions":
-          setCaptions((c) => (c !== "off" ? "off" : pb?.subtitles[0]?.id ?? "off"));
+          chooseCaptions(captions !== "off" ? "off" : (pb?.subtitles.find((s) => !s.forced) ?? pb?.subtitles[0])?.id ?? "off");
           break;
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggle, fullscreen, poke, pb]);
+  }, [toggle, fullscreen, poke, pb, captions, chooseCaptions]);
 
   const back = () => {
     save();
@@ -232,7 +265,9 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
         onVolumeChange={(e) => {
           setVolume(e.currentTarget.volume);
           setMuted(e.currentTarget.muted);
+          savePrefs({ volume: e.currentTarget.volume, muted: e.currentTarget.muted });
         }}
+        onRateChange={(e) => setSpeed(e.currentTarget.playbackRate)}
         onEnded={() => {
           save();
           if (pb.next) navigate(`/watch/${pb.next.file_id}`, { replace: true });
@@ -290,7 +325,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
           onClick={() => navigate(`/watch/${pb.next!.file_id}`, { replace: true })}
           className="absolute right-4 bottom-28 rounded-lg bg-zinc-900/90 px-5 py-3 text-left ring-1 ring-zinc-600 hover:bg-zinc-800 sm:right-8"
         >
-          <span className="block text-xs text-zinc-400">Next episode in {Math.max(0, Math.ceil(duration - time))}s</span>
+          <span className="block text-xs text-zinc-400">Up next in {Math.max(0, Math.ceil(duration - time))}s</span>
           <span className="font-semibold">{pb.next.label}</span>
         </button>
       )}
@@ -319,22 +354,22 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
             className="h-11 w-full cursor-pointer accent-red-600"
           />
           <div className="flex flex-wrap items-center gap-1 sm:gap-2">
-            <CtrlButton label={playing ? "Pause" : "Play"} onClick={toggle}>
+            <CtrlButton big={kids} label={playing ? "Pause" : "Play"} onClick={toggle}>
               {playing ? (
                 <path d="M7 5h3v14H7zM14 5h3v14h-3z" fill="currentColor" />
               ) : (
                 <path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11.04-6.86a1 1 0 0 0 0-1.72L9.5 4.28A1 1 0 0 0 8 5.14z" fill="currentColor" />
               )}
             </CtrlButton>
-            <CtrlButton label="Back 10 seconds" onClick={() => seekBy(-10)}>
+            <CtrlButton big={kids} label="Back 10 seconds" onClick={() => seekBy(-10)}>
               <text x="12" y="16" textAnchor="middle" fontSize="9" fill="currentColor">-10</text>
               <path d="M4 12a8 8 0 1 0 3-6.2" fill="none" stroke="currentColor" strokeWidth="1.5" />
             </CtrlButton>
-            <CtrlButton label="Forward 10 seconds" onClick={() => seekBy(10)}>
+            <CtrlButton big={kids} label="Forward 10 seconds" onClick={() => seekBy(10)}>
               <text x="12" y="16" textAnchor="middle" fontSize="9" fill="currentColor">+10</text>
               <path d="M20 12a8 8 0 1 1-3-6.2" fill="none" stroke="currentColor" strokeWidth="1.5" />
             </CtrlButton>
-            <CtrlButton label={muted ? "Unmute" : "Mute"} onClick={() => video.current && (video.current.muted = !video.current.muted)}>
+            <CtrlButton big={kids} label={muted ? "Unmute" : "Mute"} onClick={() => video.current && (video.current.muted = !video.current.muted)}>
               <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" />
               {muted || volume === 0 ? <path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" strokeWidth="2" /> : <path d="M16 8a5 5 0 0 1 0 8" stroke="currentColor" strokeWidth="2" fill="none" />}
             </CtrlButton>
@@ -358,19 +393,19 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
             <span className="flex-1" />
             {pb.subtitles.length > 0 && (
               <div className="relative">
-                <CtrlButton label="Subtitles" onClick={() => setMenu(!menu)} active={captions !== "off"}>
+                <CtrlButton big={kids} label="Subtitles" onClick={() => setMenu(menu === "subs" ? "" : "subs")} active={captions !== "off"}>
                   <rect x="3" y="6" width="18" height="12" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
                   <text x="12" y="15" textAnchor="middle" fontSize="7" fontWeight="bold" fill="currentColor">CC</text>
                 </CtrlButton>
-                {menu && (
+                {menu === "subs" && (
                   <ul className="absolute right-0 bottom-12 w-56 overflow-hidden rounded-lg bg-zinc-900 text-sm ring-1 ring-zinc-700">
                     {[{ id: "off", label: "Off" }, ...pb.subtitles].map((s) => (
                       <li key={s.id}>
                         <button
                           type="button"
                           onClick={() => {
-                            setCaptions(s.id);
-                            setMenu(false);
+                            chooseCaptions(s.id);
+                            setMenu("");
                           }}
                           className={`block min-h-11 w-full px-4 text-left hover:bg-zinc-800 ${captions === s.id ? "font-semibold text-white" : "text-zinc-300"}`}
                         >
@@ -383,12 +418,50 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
                 )}
               </div>
             )}
+            {!kids && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setMenu(menu === "speed" ? "" : "speed")}
+                  aria-label="Playback speed"
+                  title="Playback speed"
+                  className={`flex h-11 min-w-11 items-center justify-center rounded-full px-2 text-sm font-semibold tabular-nums hover:bg-white/10 ${speed !== 1 ? "text-red-500" : "text-white"}`}
+                >
+                  {speed}x
+                </button>
+                {menu === "speed" && (
+                  <ul className="absolute right-0 bottom-12 w-36 overflow-hidden rounded-lg bg-zinc-900 text-sm ring-1 ring-zinc-700">
+                    {SPEEDS.map((r) => (
+                      <li key={r}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSpeed(r);
+                            setMenu("");
+                          }}
+                          className={`block min-h-11 w-full px-4 text-left hover:bg-zinc-800 ${speed === r ? "font-semibold text-white" : "text-zinc-300"}`}
+                        >
+                          {speed === r ? "✓ " : ""}
+                          {r === 1 ? "Normal" : `${r}x`}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            {pipSupported && (
+              <CtrlButton big={kids} label="Picture in picture" onClick={pip}>
+                <rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                <rect x="12" y="11" width="7" height="6" rx="1" fill="currentColor" />
+              </CtrlButton>
+            )}
             {pb.next && (
-              <CtrlButton label={`Next: ${pb.next.label}`} onClick={() => navigate(`/watch/${pb.next!.file_id}`, { replace: true })}>
+              <CtrlButton big={kids} label={`Next: ${pb.next.label}`} onClick={() => navigate(`/watch/${pb.next!.file_id}`, { replace: true })}>
                 <path d="M6 5.5v13l9-6.5zM17 5h2v14h-2z" fill="currentColor" />
               </CtrlButton>
             )}
-            <CtrlButton label="Full screen" onClick={fullscreen}>
+            <CtrlButton big={kids} label="Full screen" onClick={fullscreen}>
               <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" strokeWidth="2" />
             </CtrlButton>
           </div>
@@ -398,16 +471,16 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
   );
 }
 
-function CtrlButton({ label, onClick, children, active }: { label: string; onClick: () => void; children: React.ReactNode; active?: boolean }) {
+function CtrlButton({ label, onClick, children, active, big }: { label: string; onClick: () => void; children: React.ReactNode; active?: boolean; big?: boolean }) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-label={label}
       title={label}
-      className={`flex size-11 items-center justify-center rounded-full hover:bg-white/10 ${active ? "text-red-500" : "text-white"}`}
+      className={`flex items-center justify-center rounded-full hover:bg-white/10 ${big ? "size-14" : "size-11"} ${active ? "text-red-500" : "text-white"}`}
     >
-      <svg viewBox="0 0 24 24" className="size-6" aria-hidden="true">
+      <svg viewBox="0 0 24 24" className={big ? "size-9" : "size-6"} aria-hidden="true">
         {children}
       </svg>
     </button>

@@ -400,7 +400,7 @@ func (s *Scanner) apply(ctx context.Context, found []foundFile, gone map[string]
 		dst *int
 	}{
 		{`SELECT COUNT(*) FROM titles WHERE kind = 'movie'`, &res.Movies},
-		{`SELECT COUNT(*) FROM titles WHERE kind = 'show'`, &res.Shows},
+		{`SELECT COUNT(*) FROM titles WHERE kind = 'show' AND section = 'library'`, &res.Shows},
 		{`SELECT COUNT(*) FROM episodes`, &res.Episodes},
 	} {
 		if err := tx.QueryRowContext(ctx, c.q).Scan(c.dst); err != nil {

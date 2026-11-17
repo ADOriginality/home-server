@@ -3,10 +3,12 @@ import { errorMessage } from "../api";
 import { ContinueCard, PlayIcon, Row, TileSkeletons, TitleCard, WideArt } from "../Cards";
 import { fetchHome, wideArt, type Home, type Title } from "../catalog";
 import { Link } from "../router";
+import { useUser } from "../userContext";
 
 export default function HomePage() {
   const [home, setHome] = useState<Home | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const user = useUser();
   useEffect(() => {
     fetchHome().then(setHome, (e) => setError(errorMessage(e)));
   }, []);
@@ -21,12 +23,20 @@ export default function HomePage() {
       </div>
     );
   }
+  if (home.rows.length === 0 && user?.kids) {
+    return (
+      <div className="gutter mx-auto max-w-xl pt-32 text-center">
+        <h1 className="mb-3 text-3xl font-black">Nothing to watch yet</h1>
+        <p className="text-lg text-zinc-300">Ask a grown up to add some shows for you!</p>
+      </div>
+    );
+  }
   if (home.rows.length === 0) {
     return (
       <div className="gutter mx-auto max-w-xl pt-32 text-center text-zinc-400">
         <h1 className="mb-3 text-2xl font-bold text-zinc-100">Nothing here yet</h1>
-        Movies go in <code className="text-zinc-200">Media\Movies</code> and shows in <code className="text-zinc-200">Media\Shows</code> on the drive.
-        They appear here after the next scan.
+        Movies go in <code className="text-zinc-200">Media\Movies</code>, shows in <code className="text-zinc-200">Media\Shows</code> and other videos in{" "}
+        <code className="text-zinc-200">Media\Videos</code> on the drive. They appear here after the next scan.
       </div>
     );
   }
@@ -65,7 +75,7 @@ function Hero({ title }: { title: Title }) {
         <WideArt src={wideArt(title)} id={title.id} name="" eager />
       </div>
       {/* Fades into the page like Netflix: dark at the bottom and on the left. */}
-      <div className="absolute inset-0 bg-gradient-to-t from-[#141414] via-[#141414]/30 to-black/30" />
+      <div className="absolute inset-0 bg-gradient-to-t from-(--page-bg) via-(--page-bg)/30 to-black/30" />
       <div className="absolute inset-0 hidden bg-gradient-to-r from-black/75 via-black/25 to-transparent sm:block" />
       <div className="gutter absolute inset-x-0 bottom-[16vw] sm:bottom-[12vw] lg:bottom-[9vw]">
         <div className="max-w-xl lg:max-w-2xl">
@@ -74,7 +84,7 @@ function Hero({ title }: { title: Title }) {
           </h1>
           <p className="mt-2 flex flex-wrap gap-x-3 text-sm text-zinc-200 drop-shadow sm:text-base">
             {title.year ? <span>{title.year}</span> : null}
-            {title.kind === "show" ? <span>{title.episodes} episodes</span> : <span>Movie</span>}
+            {title.kind === "show" ? <span>{title.episodes} {title.section === "videos" ? "videos" : "episodes"}</span> : <span>Movie</span>}
             {title.genres.slice(0, 2).map((g) => (
               <span key={g}>{g}</span>
             ))}

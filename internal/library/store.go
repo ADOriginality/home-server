@@ -15,6 +15,7 @@ import (
 type Summary struct {
 	Movies   int            `json:"movies"`
 	Shows    int            `json:"shows"`
+	Videos   int            `json:"videos"` // clip collections in Media/Videos
 	Episodes int            `json:"episodes"`
 	Files    int            `json:"files"`
 	Unplaced []UnplacedFile `json:"unplaced"`
@@ -42,7 +43,8 @@ func (s *Scanner) Summary(ctx context.Context) (Summary, error) {
 		dst *int
 	}{
 		{`SELECT COUNT(*) FROM titles WHERE kind = 'movie'`, &sum.Movies},
-		{`SELECT COUNT(*) FROM titles WHERE kind = 'show'`, &sum.Shows},
+		{`SELECT COUNT(*) FROM titles WHERE kind = 'show' AND section = 'library'`, &sum.Shows},
+		{`SELECT COUNT(*) FROM titles WHERE section = 'videos'`, &sum.Videos},
 		{`SELECT COUNT(*) FROM episodes`, &sum.Episodes},
 		{`SELECT COUNT(*) FROM media_files`, &sum.Files},
 	} {

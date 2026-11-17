@@ -130,6 +130,10 @@ func TestVideosCollections(t *testing.T) {
 	if e1.Name != "001 - Colors" || e1.Overview != "Learn colors with Ms Rachel." || e2.Name != "002 - Shapes" {
 		t.Fatalf("episodes %+v / %+v", e1, e2)
 	}
+	pf, _ := f.s.GetPlayFile(ctx, e1.Files[0].ID)
+	if pf.Label() != "Ms Rachel: 001 - Colors" {
+		t.Fatalf("label %q", pf.Label())
+	}
 	// A new video that sorts first renumbers the collection without losing
 	// anything.
 	f.write("Media/Videos/Kids/Ms Rachel/000 - Hello.mp4", "0")

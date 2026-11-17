@@ -79,6 +79,7 @@ func Router(d Deps) http.Handler {
 			r.Get("/genres", d.genres)
 			r.Get("/titles/{id}", d.userTitle)
 			r.Post("/titles/{id}/watched", d.setWatched)
+			r.Get("/mylist", d.myList)
 			r.Post("/titles/{id}/list", d.setInList)
 			r.Delete("/titles/{id}/list", d.setInList)
 			r.Get("/images/{kind}/{id}", d.serveImage)

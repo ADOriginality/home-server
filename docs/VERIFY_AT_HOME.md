@@ -341,3 +341,36 @@ Checks:
       swipe sideways on touch and show arrow buttons on hover with a mouse.
 - [ ] Title pages show the picture across the top and a picture for each
       episode.
+
+## Kids accounts, Videos, My List and settings (Nov 17)
+
+After updating, DriveFlix fetches each title's age rating from TMDB once
+(this takes a minute or two the first time). Kids accounts use those
+ratings: G movies and TV-Y, TV-Y7 and TV-G shows are allowed. Anything
+without a rating stays hidden unless it is in Media\Videos\Kids or you
+allow it on its page.
+
+Checks:
+- [ ] Admin, Settings: the TMDB key shows as saved ("ends in ...").
+      Pasting a new key works without restarting.
+- [ ] Admin, Accounts: "Add another account", tick "Kids account". Sign in
+      as that account on a phone: the logo says Kids, tiles are bigger,
+      Videos comes first, and only kid-safe titles appear on Home, Movies,
+      Shows, Videos and Search.
+- [ ] As the kids account, open a grown up movie's address directly
+      (copy /title/123 from your own account): it says not found.
+- [ ] On a grown up title's page (as admin), pick "Always allow for
+      kids": it appears for the kids account. "Always hide from kids"
+      hides a G title.
+- [ ] Make Media\Videos\Kids\Some Collection with two MP4s named 001 - ...
+      and 002 - ...: after a scan (Admin, Library, Scan now) it shows in
+      Videos as one tile, in that order, and for the kids account.
+- [ ] A yt-dlp download with its .info.json and .jpg next to it shows the
+      video's real title, description and picture.
+- [ ] "+ My List" on a title adds it to the My List row on Home and the My
+      List page; each account has its own list.
+- [ ] Player: change the volume, turn subtitles on, close, open another
+      video: same volume and subtitles. Speed menu (1.5x) and picture in
+      picture work in Chrome and Edge; picture in picture on iPhone Safari.
+- [ ] Settings: turn on LAN access, restart, and open
+      http://<PC address>:8484 from a phone on the same Wi-Fi.
