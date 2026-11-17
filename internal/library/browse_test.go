@@ -161,7 +161,7 @@ func TestBrowseSearchAndSort(t *testing.T) {
 	for _, r := range home.Rows {
 		ids = append(ids, r.ID)
 	}
-	if len(ids) < 4 || ids[0] != "recent" || ids[1] != "shows" || ids[2] != "movies" || ids[3] != "genre:Family" {
+	if len(ids) < 3 || ids[0] != "shows" || ids[1] != "movies" || ids[2] != "genre:Family" {
 		t.Fatalf("rows %v", ids)
 	}
 }

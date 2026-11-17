@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path"
@@ -15,6 +16,7 @@ import (
 	"github.com/adoriginality/home-server/internal/auth"
 	"github.com/adoriginality/home-server/internal/config"
 	"github.com/adoriginality/home-server/internal/library"
+	"github.com/adoriginality/home-server/internal/remote"
 	"github.com/adoriginality/home-server/internal/stream"
 )
 
@@ -133,6 +135,15 @@ type playbackOut struct {
 	Subtitles   []subtitleOut    `json:"subtitles"`
 	Next        *nextOut         `json:"next"`
 	CanDownload bool             `json:"can_download"`
+	// SaverURL plays the data saver copy (480p, about 450 MB an hour)
+	// when one is ready.
+	SaverURL string `json:"saver_url,omitempty"`
+	// MB per hour of each version, for the quality menu.
+	OriginalMBh int `json:"original_mb_per_hour,omitempty"`
+	SaverMBh    int `json:"saver_mb_per_hour,omitempty"`
+	// AtHome is true on this PC or the home network, where data does not
+	// matter; away (Tailscale or the internet) the player saves data.
+	AtHome bool `json:"at_home"`
 	// PictureSubtitles counts DVD style image subtitles that browsers
 	// cannot show (convert them to .srt to use them).
 	PictureSubtitles int `json:"picture_subtitles,omitempty"`
@@ -183,9 +194,31 @@ func (d Deps) playback(w http.ResponseWriter, r *http.Request) {
 		stream.ParseCaps(r.URL.Query().Get("caps")))
 	out := playbackOut{File: pf, Label: pf.Label(), Mode: dec.Mode, Reason: dec.Reason,
 		Subtitles: []subtitleOut{}, CanDownload: u.CanDownload}
+	out.AtHome = atHome(r)
+	if pf.DurationS > 0 {
+		out.OriginalMBh = int(float64(pf.Size) / pf.DurationS * 3600 / 1e6)
+	}
+	tok := d.Signer.Sign(u.ID, fmt.Sprintf("stream:%d", pf.ID))
 	if dec.Mode == stream.Direct {
-		out.URL = fmt.Sprintf("/api/v1/stream/%d?t=%s", pf.ID, d.Signer.Sign(u.ID, fmt.Sprintf("stream:%d", pf.ID)))
+		out.URL = fmt.Sprintf("/api/v1/stream/%d?t=%s", pf.ID, tok)
 		out.MimeType = stream.ContentType(pf.RelPath)
+	}
+	if cp, ok := d.Library.SaverCopy(r.Context(), pf.ID); ok {
+		if cp.Original {
+			out.SaverURL, out.SaverMBh = out.URL, out.OriginalMBh
+		} else {
+			out.SaverURL = fmt.Sprintf("/api/v1/stream/%d?q=saver&t=%s", pf.ID, tok)
+			if out.MimeType == "" {
+				out.MimeType = "video/mp4"
+			}
+			if pf.DurationS > 0 {
+				out.SaverMBh = int(float64(cp.Size) / pf.DurationS * 3600 / 1e6)
+			}
+		}
+		// A file browsers cannot play directly still plays as its copy.
+		if out.URL == "" && out.SaverURL != "" {
+			out.Mode = stream.Direct
+		}
 	}
 	if prog, err := d.Library.ProgressFor(r.Context(), u.ID); err == nil {
 		if p, ok := prog[pf.ID]; ok && !p.Completed && p.PositionS > 30 {
@@ -268,7 +301,23 @@ func (d Deps) streamFile(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
 		return
 	}
+	if r.URL.Query().Get("q") == "saver" {
+		if cp, ok := d.Library.SaverCopy(r.Context(), id); ok && !cp.Original {
+			d.serveFile(w, r, cp.Abs, "video/mp4", "")
+			return
+		}
+	}
 	d.serveMedia(w, r, pf, "")
+}
+
+// atHome reports whether a request comes from this PC or the home
+// network rather than over Tailscale or the internet.
+func atHome(r *http.Request) bool {
+	if _, ok := remote.Info(r.Context()); ok {
+		return false
+	}
+	ip := net.ParseIP(clientIP(r))
+	return ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast())
 }
 
 // serveMedia sends a library file with Range support; attachment sets
@@ -279,6 +328,12 @@ func (d Deps) serveMedia(w http.ResponseWriter, r *http.Request, pf library.Play
 		WriteError(w, http.StatusForbidden, "forbidden", "path not allowed")
 		return
 	}
+	d.serveFile(w, r, abs, stream.ContentType(pf.RelPath), attachment)
+}
+
+// serveFile sends a file with Range support. abs must already be checked
+// to be inside Media or data.
+func (d Deps) serveFile(w http.ResponseWriter, r *http.Request, abs, contentType, attachment string) {
 	f, err := os.Open(abs)
 	if err != nil {
 		WriteError(w, http.StatusNotFound, "not_found", "the file is missing from the drive")
@@ -290,7 +345,7 @@ func (d Deps) serveMedia(w http.ResponseWriter, r *http.Request, pf library.Play
 		WriteError(w, http.StatusNotFound, "not_found", "the file is missing from the drive")
 		return
 	}
-	w.Header().Set("Content-Type", stream.ContentType(pf.RelPath))
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "private, max-age=3600")
 	if attachment != "" {
 		w.Header().Set("Content-Disposition", contentDisposition(attachment))

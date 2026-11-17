@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -135,4 +136,59 @@ func asAdmin(h http.Handler, method, target, body string) *httptest.ResponseReco
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	return rec
+}
+
+func TestDataSaverPlaybackAndDownload(t *testing.T) {
+	h, s, paths := newLibraryAPI(t)
+	_ = h
+	dir := filepath.Join(paths.Media, "Movies", "Up (2009)")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "Up (2009).mp4"), []byte("FULL QUALITY VIDEO BYTES"), 0o644)
+	if _, err := s.Scan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var id, size, mtime int64
+	s.DB.QueryRow(`SELECT id, size, mtime FROM media_files`).Scan(&id, &size, &mtime)
+	os.MkdirAll(paths.Saver, 0o755)
+	os.WriteFile(filepath.Join(paths.Saver, strconv.FormatInt(id, 10)+".mp4"), []byte("small"), 0o644)
+	s.DB.Exec(`INSERT INTO saver_copies (file_id, status, rel_path, size, source_size, source_mtime, created_at)
+		VALUES (?, 'ready', ?, 5, ?, ?, 'now')`, id, "data/saver/"+strconv.FormatInt(id, 10)+".mp4", size, mtime)
+
+	rec := do(h, "GET", "/media/"+strconv.FormatInt(id, 10)+"/playback", local, nil)
+	var p struct {
+		URL      string `json:"url"`
+		SaverURL string `json:"saver_url"`
+		AtHome   bool   `json:"at_home"`
+	}
+	json.Unmarshal(rec.Body.Bytes(), &p)
+	if p.SaverURL == "" || !p.AtHome || !strings.Contains(p.SaverURL, "q=saver") {
+		t.Fatalf("playback %s", rec.Body)
+	}
+	res := send(h, "GET", strings.TrimPrefix(p.SaverURL, "/api/v1"), local, "", nil)
+	if res.Code != 200 || res.Body.String() != "small" {
+		t.Fatalf("saver stream %d %q", res.Code, res.Body)
+	}
+	res = send(h, "GET", strings.TrimPrefix(p.URL, "/api/v1"), local, "", nil)
+	if res.Body.String() != "FULL QUALITY VIDEO BYTES" {
+		t.Fatalf("full stream %q", res.Body)
+	}
+	link := do(h, "GET", "/media/"+strconv.FormatInt(id, 10)+"/download-link", local, nil)
+	var l struct {
+		Saver struct {
+			URL, Filename string
+			Size          int64
+		}
+	}
+	json.Unmarshal(link.Body.Bytes(), &l)
+	if l.Saver.Size != 5 || !strings.HasSuffix(l.Saver.Filename, "(data saver).mp4") {
+		t.Fatalf("link %s", link.Body)
+	}
+	if res := send(h, "GET", strings.TrimPrefix(l.Saver.URL, "/api/v1"), local, "", nil); res.Body.String() != "small" {
+		t.Fatalf("saver download %q", res.Body)
+	}
+	// Away from home (a Tailscale address) the player is told to save data.
+	if atHome(httptest.NewRequest("GET", "/", nil)) {
+		// httptest uses 192.0.2.1, a documentation address, not a home one.
+		t.Fatal("documentation address counted as home")
+	}
 }

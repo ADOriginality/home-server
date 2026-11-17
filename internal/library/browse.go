@@ -424,6 +424,8 @@ func (s *Scanner) Browse(ctx context.Context, userID int64, q BrowseQuery) ([]Ti
 		where = append(where, "t.kind = 'show' AND t.section = 'library'")
 	case "video":
 		where = append(where, "t.section = 'videos'")
+	case "library": // movies and shows
+		where = append(where, "t.section = 'library'")
 	}
 	if q.Kids {
 		where = append(where, "("+KidSafeSQL+")")
@@ -568,13 +570,30 @@ func (s *Scanner) HomeScreen(ctx context.Context, userID int64, kids bool) (Home
 		id, title string
 		q         BrowseQuery
 	}{
-		{"recent", "Recently Added", BrowseQuery{Sort: "added"}},
 		{"shows", "Shows", BrowseQuery{Kind: "show"}},
 		{"movies", "Movies", BrowseQuery{Kind: "movie"}},
 		{"videos", "Videos", BrowseQuery{Kind: "video"}},
 	}
 	if kids {
-		rows[0], rows[3] = rows[3], rows[0] // Videos first for kids
+		// Videos first for kids, one row per category (Math, Sign
+		// Language...) so lessons are easy to find.
+		rows = rows[:2]
+		cats, err := s.Genres(ctx, true, "video")
+		if err != nil {
+			return h, err
+		}
+		if len(cats) == 0 {
+			rows = append(rows, struct {
+				id, title string
+				q         BrowseQuery
+			}{"videos", "Videos", BrowseQuery{Kind: "video"}})
+		}
+		for i := len(cats) - 1; i >= 0; i-- {
+			rows = append([]struct {
+				id, title string
+				q         BrowseQuery
+			}{{"videos:" + cats[i], cats[i], BrowseQuery{Kind: "video", Genre: cats[i]}}}, rows...)
+		}
 	}
 	for _, r := range rows {
 		if err := add(r.id, r.title, r.q); err != nil {
@@ -589,7 +608,7 @@ func (s *Scanner) HomeScreen(ctx context.Context, userID int64, kids bool) (Home
 		if i == 4 {
 			break
 		}
-		if err := add("genre:"+g, g, BrowseQuery{Genre: g, Sort: "rating"}); err != nil {
+		if err := add("genre:"+g, g, BrowseQuery{Kind: "library", Genre: g, Sort: "rating"}); err != nil {
 			return h, err
 		}
 	}
@@ -599,8 +618,13 @@ func (s *Scanner) HomeScreen(ctx context.Context, userID int64, kids bool) (Home
 		AND (? = 0 OR (`+KidSafeSQL+`))
 		ORDER BY (t.id * 7919 + ?) % 1000 LIMIT 1`, kids, time.Now().Unix()/3600).Scan(&heroID)
 	if err == nil {
-		t, err := scanTitle(s.DB.QueryRowContext(ctx, `SELECT `+titleCols+` FROM titles t WHERE t.id = ?`, heroID))
+		var eps, seasons int
+		t, err := scanTitle(s.DB.QueryRowContext(ctx, `SELECT `+titleCols+`,
+				(SELECT COUNT(*) FROM episodes e JOIN seasons se ON se.id = e.season_id WHERE se.title_id = t.id),
+				(SELECT COUNT(*) FROM seasons se WHERE se.title_id = t.id)
+			FROM titles t WHERE t.id = ?`, heroID), &eps, &seasons)
 		if err == nil {
+			t.Episodes, t.Seasons = eps, seasons
 			h.Hero = &t
 		}
 	}

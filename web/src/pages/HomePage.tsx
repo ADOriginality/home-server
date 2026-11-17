@@ -56,11 +56,14 @@ export default function HomePage() {
                 <ContinueCard item={it} />
               </div>
             ))}
-            {row.titles?.map((t) => (
-              <div key={t.id} className="tile">
-                <TitleCard title={t} />
-              </div>
-            ))}
+            {row.titles?.map((t) => {
+              const shape = row.id.startsWith("videos") ? "wide" : "poster";
+              return (
+                <div key={t.id} className={shape === "wide" ? "tile" : "tile-poster"}>
+                  <TitleCard title={t} shape={shape} />
+                </div>
+              );
+            })}
           </Row>
         ))}
       </div>
@@ -77,6 +80,7 @@ function Hero({ title }: { title: Title }) {
       {/* Fades into the page like Netflix: dark at the bottom and on the left. */}
       <div className="absolute inset-0 bg-gradient-to-t from-(--page-bg) via-(--page-bg)/30 to-black/30" />
       <div className="absolute inset-0 hidden bg-gradient-to-r from-black/75 via-black/25 to-transparent sm:block" />
+      <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-(--page-bg) to-transparent" />
       <div className="gutter absolute inset-x-0 bottom-[16vw] sm:bottom-[12vw] lg:bottom-[9vw]">
         <div className="max-w-xl lg:max-w-2xl">
           <h1 className="text-[clamp(2rem,6vw,4.75rem)] leading-[1.02] font-black tracking-tight text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.6)]">

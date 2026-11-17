@@ -346,6 +346,9 @@ type txCache struct {
 	seasons map[[2]int64]int64
 	// videoNumber orders videos within a collection by file name.
 	videoNumber map[string]int
+	// videoTail is a name ending every video in a collection shares
+	// (" _ BREATH - A 30 Day Yoga Journey"), dropped from episode names.
+	videoTail map[string]string
 }
 
 func (s *Scanner) apply(ctx context.Context, found []foundFile, gone map[string]existingFile,
@@ -369,7 +372,7 @@ func (s *Scanner) apply(ctx context.Context, found []foundFile, gone map[string]
 		}
 	}
 
-	cache := txCache{titles: map[string]int64{}, seasons: map[[2]int64]int64{}, videoNumber: videoNumbers(found)}
+	cache := txCache{titles: map[string]int64{}, seasons: map[[2]int64]int64{}, videoNumber: videoNumbers(found), videoTail: videoTails(found)}
 	for i := range found {
 		f := &found[i]
 		link, err := s.link(ctx, tx, &cache, f, now)
@@ -500,6 +503,7 @@ func (s *Scanner) link(ctx context.Context, tx *sql.Tx, c *txCache, f *foundFile
 		if name == "" {
 			name = v.Title
 		}
+		name = trimTail(name, c.videoTail[v.CollectionKey])
 		n := c.videoNumber[f.rel]
 		var epID int64
 		err = tx.QueryRowContext(ctx, `
@@ -528,7 +532,8 @@ func videoNumbers(found []foundFile) map[string]int {
 	}
 	out := map[string]int{}
 	for _, rels := range byColl {
-		sort.Slice(rels, func(i, j int) bool { return strings.ToLower(rels[i]) < strings.ToLower(rels[j]) })
+		// Natural order: "Day 2" before "Day 10".
+		sort.Slice(rels, func(i, j int) bool { return naturalLess(rels[i], rels[j]) })
 		for i, r := range rels {
 			out[r] = i + 1
 		}

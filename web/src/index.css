@@ -6,20 +6,21 @@
   --gutter: max(1rem, 4vw);
   /* Tiles visible per row (the fraction shows a peek of the next one). */
   --cols: 2.15;
+  --pcols: 3.3;
   --tile-gap: 0.5rem;
   --page-bg: #141414;
 }
 @media (min-width: 640px) {
-  :root { --cols: 3.15; }
+  :root { --cols: 3.15; --pcols: 4.3; }
 }
 @media (min-width: 1024px) {
-  :root { --cols: 4.15; --tile-gap: 0.6rem; }
+  :root { --cols: 4.15; --pcols: 6.3; --tile-gap: 0.6rem; }
 }
 @media (min-width: 1400px) {
-  :root { --cols: 5.15; }
+  :root { --cols: 5.15; --pcols: 7.3; }
 }
 @media (min-width: 1900px) {
-  :root { --cols: 6.15; }
+  :root { --cols: 6.15; --pcols: 8.3; }
 }
 
 html,
@@ -46,6 +47,13 @@ body {
   scroll-snap-align: start;
 }
 
+/* Portrait movie and show cards: more of them fit across. */
+.tile-poster {
+  flex: none;
+  width: calc((100% - var(--gutter) - var(--tile-gap) * (var(--pcols) - 1)) / var(--pcols));
+  scroll-snap-align: start;
+}
+
 .no-scrollbar {
   scrollbar-width: none;
 }
@@ -58,17 +66,18 @@ body {
 .kids {
   --page-bg: #151a44;
   --cols: 1.6;
+  --pcols: 2.4;
   --tile-gap: 0.75rem;
   background: var(--page-bg);
 }
 @media (min-width: 640px) {
-  .kids { --cols: 2.4; }
+  .kids { --cols: 2.4; --pcols: 3.4; }
 }
 @media (min-width: 1024px) {
-  .kids { --cols: 3.3; --tile-gap: 0.9rem; }
+  .kids { --cols: 3.3; --pcols: 4.4; --tile-gap: 0.9rem; }
 }
 @media (min-width: 1400px) {
-  .kids { --cols: 4.2; }
+  .kids { --cols: 4.2; --pcols: 5.4; }
 }
 .kids .rounded-md {
   border-radius: 0.9rem;

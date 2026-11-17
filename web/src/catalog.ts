@@ -111,6 +111,10 @@ export interface Playback {
   download_url?: string;
   mobile_download_url?: string;
   mobile_ready?: boolean;
+  saver_url?: string;
+  original_mb_per_hour?: number;
+  saver_mb_per_hour?: number;
+  at_home: boolean;
 }
 
 export const fetchMyList = () => get<{ titles: Title[] }>("/api/v1/mylist").then((r) => r.titles);

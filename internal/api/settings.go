@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/adoriginality/home-server/internal/config"
+	"github.com/adoriginality/home-server/internal/library"
 	"github.com/adoriginality/home-server/internal/metadata"
 )
 
@@ -19,6 +20,9 @@ type settingsOut struct {
 	RescanMinutes int    `json:"rescan_minutes"`
 	Port          int    `json:"port"`
 	VideosFolder  string `json:"videos_folder"`
+	// SaverCopies turns background data saver copies on or off.
+	SaverCopies bool                 `json:"saver_copies"`
+	Saver       *library.SaverStatus `json:"saver,omitempty"`
 	// RestartNeeded is true when a saved setting only applies after
 	// DriveFlix is restarted.
 	RestartNeeded bool `json:"restart_needed"`
@@ -37,7 +41,11 @@ func (d Deps) settings() (settingsOut, error) {
 		return settingsOut{}, err
 	}
 	out := settingsOut{BindLAN: c.Server.BindLAN, RescanMinutes: c.Library.RescanMinutes, Port: c.Server.Port,
-		VideosFolder: strings.ReplaceAll(c.Library.Videos, "/", `\`)}
+		VideosFolder: strings.ReplaceAll(c.Library.Videos, "/", `\`), SaverCopies: c.DataSaver.Copies}
+	if d.Saver != nil {
+		st := d.Saver.Status(context.Background())
+		out.Saver = &st
+	}
 	key := c.TMDB.APIKey
 	if env := strings.TrimSpace(os.Getenv("DRIVEFLIX_TMDB_API_KEY")); env != "" {
 		key, out.TMDBFromEnv = env, true
@@ -69,6 +77,7 @@ func (d Deps) updateSettings(w http.ResponseWriter, r *http.Request) {
 		TMDBKey       *string `json:"tmdb_key"`
 		BindLAN       *bool   `json:"bind_lan"`
 		RescanMinutes *int    `json:"rescan_minutes"`
+		SaverCopies   *bool   `json:"saver_copies"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -95,6 +104,9 @@ func (d Deps) updateSettings(w http.ResponseWriter, r *http.Request) {
 		if body.RescanMinutes != nil {
 			c.Library.RescanMinutes = *body.RescanMinutes
 		}
+		if body.SaverCopies != nil {
+			c.DataSaver.Copies = *body.SaverCopies
+		}
 	})
 	if err != nil {
 		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
@@ -112,6 +124,35 @@ func (d Deps) updateSettings(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+	}
+	if body.SaverCopies != nil && d.Saver != nil {
+		d.Saver.Off.Store(!*body.SaverCopies)
+		if *body.SaverCopies {
+			d.Saver.Start(d.appCtx())
+		} else {
+			d.Saver.Stop()
+		}
+	}
+	d.getSettings(w, r)
+}
+
+func (d Deps) appCtx() context.Context {
+	if d.AppCtx != nil {
+		return d.AppCtx
+	}
+	return context.Background()
+}
+
+// deleteSaverCopies frees the space data saver copies use. They are made
+// again later if copies stay turned on.
+func (d Deps) deleteSaverCopies(w http.ResponseWriter, r *http.Request) {
+	if d.Saver == nil {
+		WriteError(w, http.StatusNotImplemented, "unavailable", "data saver copies are not available")
+		return
+	}
+	if err := d.Saver.DeleteAll(r.Context()); err != nil {
+		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
 	}
 	d.getSettings(w, r)
 }

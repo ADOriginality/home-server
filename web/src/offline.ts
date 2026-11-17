@@ -44,13 +44,18 @@ export interface DownloadLink {
   filename: string;
   size: number;
   playable: boolean;
+  /** The smaller data saver copy, when one is ready. */
+  saver?: { url: string; filename: string; size: number };
 }
+
+type Version = { url: string; filename: string; size: number };
+const pick = (link: DownloadLink, saver: boolean): Version => (saver && link.saver ? link.saver : link);
 
 export const getDownloadLink = (fileId: number) => get<DownloadLink>(`/api/v1/media/${fileId}/download-link`);
 
 /** Starts a normal browser download (Files app on iPhone, Downloads elsewhere). */
-export async function downloadToDevice(fileId: number): Promise<void> {
-  const link = await getDownloadLink(fileId);
+export async function downloadToDevice(fileId: number, saver = false, known?: DownloadLink): Promise<void> {
+  const link = pick(known ?? (await getDownloadLink(fileId)), saver);
   const a = document.createElement("a");
   a.href = link.url;
   a.download = link.filename;
@@ -60,8 +65,15 @@ export async function downloadToDevice(fileId: number): Promise<void> {
 }
 
 /** Saves a video into the app's private storage, reporting progress 0..1. */
-export async function saveInApp(fileId: number, label: string, titleId: number | undefined, onProgress: (f: number) => void): Promise<void> {
-  const link = await getDownloadLink(fileId);
+export async function saveInApp(
+  fileId: number,
+  label: string,
+  titleId: number | undefined,
+  onProgress: (f: number) => void,
+  saver = false,
+  known?: DownloadLink,
+): Promise<void> {
+  const link = pick(known ?? (await getDownloadLink(fileId)), saver);
   const est = await navigator.storage.estimate?.();
   if (est?.quota && est.usage !== undefined && est.quota - est.usage < link.size * 1.05) {
     throw new Error("Not enough free space on this device for this video.");
