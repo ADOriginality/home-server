@@ -475,9 +475,21 @@ func (s *Scanner) link(ctx context.Context, tx *sql.Tx, c *txCache, f *foundFile
 		if v.CollectionKey == "" {
 			key = path.Join(s.Videos, "_other")
 		}
+		_, seen := c.titles[key]
 		id, err := upsertTitle(ctx, tx, c, KindShow, key, NameInfo{Name: v.CollectionName}, "videos", v.Kids, now)
 		if err != nil {
 			return l, err
+		}
+		if !seen {
+			// The category folder is the collection's only "genre".
+			cats := "[]"
+			if v.Category != "" {
+				b, _ := json.Marshal([]string{v.Category})
+				cats = string(b)
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE titles SET genres = ? WHERE id = ?`, cats, id); err != nil {
+				return l, err
+			}
 		}
 		l.titleID = sql.NullInt64{Int64: id, Valid: true}
 		seasonID, err := upsertSeason(ctx, tx, c, id, 1)

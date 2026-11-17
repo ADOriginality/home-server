@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -185,15 +186,50 @@ func TestMyList(t *testing.T) {
 
 func TestParseVideo(t *testing.T) {
 	cases := map[string]VideoInfo{
-		"Ms Rachel/Colors.mp4":                    {CollectionKey: "Ms Rachel", CollectionName: "Ms Rachel", Title: "Colors"},
-		"Kids/Ms Rachel/Colors [dQw4w9WgXcQ].mp4": {CollectionKey: "Kids/Ms Rachel", CollectionName: "Ms Rachel", Kids: true, Title: "Colors"},
+		"Ms Rachel/Colors.mp4":                    {CollectionKey: "Ms Rachel", CollectionName: "Ms Rachel", Category: "Ms Rachel", Title: "Colors"},
+		"Kids/Ms Rachel/Colors [dQw4w9WgXcQ].mp4": {CollectionKey: "Kids/Ms Rachel", CollectionName: "Ms Rachel", Category: "Ms Rachel", Kids: true, Title: "Colors"},
 		"kids/Colors.mp4":                         {CollectionKey: "Kids", CollectionName: "Kids Videos", Kids: true, Title: "Colors"},
 		"Loose_Clip.mp4":                          {CollectionKey: "", CollectionName: "Other Videos", Title: "Loose Clip"},
-		"Ms Rachel/Season 2/Shapes.mp4":           {CollectionKey: "Ms Rachel", CollectionName: "Ms Rachel", Title: "Shapes"},
+		"Science/Space/Mars.mp4":                  {CollectionKey: "Science/Space", CollectionName: "Space", Category: "Science", Title: "Mars"},
+		"Science/Space/Part 2/Moons.mp4":          {CollectionKey: "Science/Space", CollectionName: "Space", Category: "Science", Title: "Moons"},
+		"Kids/Math/Counting/001 - One.mp4":        {CollectionKey: "Kids/Math/Counting", CollectionName: "Counting", Category: "Math", Kids: true, Title: "001 - One"},
 	}
 	for in, want := range cases {
 		if got := ParseVideo(in); got != want {
 			t.Errorf("%q: got %+v want %+v", in, got, want)
 		}
+	}
+}
+
+func TestVideoCategories(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.write("Media/Videos/Science/Space/001 - Mars.mp4", "1")
+	f.write("Media/Videos/Science/Space/002 - Moons.mp4", "2")
+	f.write("Media/Videos/Science/Volcanoes.mp4", "3")
+	f.write("Media/Videos/History/Rome/001 - Founding.mp4", "4")
+	f.write("Media/Videos/Kids/Math/Counting/001 - One.mp4", "5")
+	f.s.Videos = "Media/Videos"
+	f.scan()
+	u := f.user("me")
+	cats, err := f.s.Genres(ctx, false, "video")
+	if err != nil || strings.Join(cats, ",") != "History,Math,Science" {
+		t.Fatalf("categories %v %v", cats, err)
+	}
+	if kidsCats, _ := f.s.Genres(ctx, true, "video"); strings.Join(kidsCats, ",") != "Math" {
+		t.Fatalf("kids categories %v", kidsCats)
+	}
+	if lib, _ := f.s.Genres(ctx, false, ""); len(lib) != 0 {
+		t.Fatalf("video categories leaked into movie genres: %v", lib)
+	}
+	sci, _, _ := f.s.Browse(ctx, u, BrowseQuery{Kind: "video", Genre: "Science"})
+	if g := names(sci); strings.Join(g, ",") != "Science,Space" {
+		t.Fatalf("science %v", g)
+	}
+	var space int64
+	f.db.QueryRow(`SELECT id FROM titles WHERE name = 'Space'`).Scan(&space)
+	d, _ := f.s.GetTitle(ctx, space)
+	if len(d.Genres) != 1 || d.Genres[0] != "Science" || len(d.Seasons[0].Episodes) != 2 {
+		t.Fatalf("space %+v", d)
 	}
 }

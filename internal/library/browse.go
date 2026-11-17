@@ -491,11 +491,21 @@ func escapeLike(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
-// Genres returns genres in the library, most common first.
-func (s *Scanner) Genres(ctx context.Context, kids bool) ([]string, error) {
+// Genres returns genres, most common first: of movies and shows, or with
+// kind "video" the categories (top folders) of Media/Videos, A to Z.
+func (s *Scanner) Genres(ctx context.Context, kids bool, kind string) ([]string, error) {
+	where, order := "t.section = 'library'", "n DESC, g.value"
+	switch kind {
+	case "movie":
+		where = "t.kind = 'movie'"
+	case "show":
+		where = "t.kind = 'show' AND t.section = 'library'"
+	case "video":
+		where, order = "t.section = 'videos'", "g.value COLLATE NOCASE"
+	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT g.value, COUNT(*) AS n FROM titles t, json_each(t.genres) g
-		WHERE ? = 0 OR (`+KidSafeSQL+`)
-		GROUP BY g.value ORDER BY n DESC, g.value`, kids)
+		WHERE `+where+` AND (? = 0 OR (`+KidSafeSQL+`))
+		GROUP BY g.value ORDER BY `+order, kids)
 	if err != nil {
 		return nil, err
 	}
@@ -571,7 +581,7 @@ func (s *Scanner) HomeScreen(ctx context.Context, userID int64, kids bool) (Home
 			return h, err
 		}
 	}
-	genres, err := s.Genres(ctx, kids)
+	genres, err := s.Genres(ctx, kids, "")
 	if err != nil {
 		return h, err
 	}

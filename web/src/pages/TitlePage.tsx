@@ -86,7 +86,12 @@ export default function TitlePage({ id }: { id: number }) {
                     {seasons.filter((s) => s.number > 0).length || seasons.length} season{(seasons.filter((s) => s.number > 0).length || seasons.length) === 1 ? "" : "s"}
                   </span>
                 )}
-                {t.genres.length > 0 && <span>{t.genres.slice(0, 3).join(", ")}</span>}
+                {isVideos && t.genres[0] && (
+                  <Link to={`/videos?category=${encodeURIComponent(t.genres[0])}`} className="underline-offset-4 hover:underline">
+                    {t.genres[0]}
+                  </Link>
+                )}
+                {!isVideos && t.genres.length > 0 && <span>{t.genres.slice(0, 3).join(", ")}</span>}
               </p>
               {t.tagline && <p className="mt-3 text-zinc-400 italic">{t.tagline}</p>}
               {t.overview && <p className="mt-3 text-sm leading-relaxed text-zinc-100 sm:text-base lg:text-lg">{t.overview}</p>}

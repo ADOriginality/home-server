@@ -122,10 +122,12 @@ export interface BrowseParams {
   sort?: string;
   watched?: string;
   page?: number;
+  limit?: number;
 }
 
 export const fetchHome = () => get<Home>("/api/v1/home");
-export const fetchGenres = () => get<{ genres: string[] }>("/api/v1/genres").then((r) => r.genres);
+/** Genres of movies and shows, or with kind "video" the Videos categories. */
+export const fetchGenres = (kind = "") => get<{ genres: string[] }>(`/api/v1/genres${kind ? `?kind=${kind}` : ""}`).then((r) => r.genres);
 export const fetchTitle = (id: number) => get<TitleDetail>(`/api/v1/titles/${id}`);
 
 export function browse(p: BrowseParams) {

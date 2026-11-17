@@ -63,7 +63,12 @@ func (d Deps) browse(w http.ResponseWriter, r *http.Request) {
 
 func (d Deps) genres(w http.ResponseWriter, r *http.Request) {
 	u, _ := CurrentUser(r.Context())
-	g, err := d.Library.Genres(r.Context(), u.Kids)
+	kind := r.URL.Query().Get("kind")
+	if kind != "" && kind != "movie" && kind != "show" && kind != "video" {
+		WriteError(w, http.StatusBadRequest, "bad_request", "kind must be movie, show or video")
+		return
+	}
+	g, err := d.Library.Genres(r.Context(), u.Kids, kind)
 	if err != nil {
 		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
 		return

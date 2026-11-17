@@ -32,7 +32,7 @@ config\         settings (created on first start: driveflix.yaml)
 data\           database, posters, logs (created on first start)
 Media\Movies\   movies:  Title (Year)\Title (Year).mp4  (MP4, H.264 + AAC)
 Media\Shows\    shows:   Show (Year)\Season 01\Show (Year) - S01E01.mp4
-Media\Videos\   other videos, one folder per collection (Kids\ for kids accounts)
+Media\Videos\   other videos: Category\Collection\video.mp4 (Kids\ for kids accounts)
 Rips\           raw rips waiting to be converted
 Tools\          HandBrake portable and other helpers
 
