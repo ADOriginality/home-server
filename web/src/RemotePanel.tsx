@@ -66,7 +66,7 @@ export default function RemotePanel() {
         )}
         {st.tailnet_url && (
           <>
-            <dt className="text-zinc-500">Admin (tailnet)</dt>
+            <dt className="text-zinc-500">Admin from your phone (with the Tailscale app)</dt>
             <dd className="break-all text-zinc-300">{st.tailnet_url}</dd>
           </>
         )}

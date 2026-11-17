@@ -394,3 +394,7 @@ Checks:
 - [ ] Movies and shows show their posters; video collections stay wide.
       Recently Added is gone from Home.
 - [ ] On a phone the sections are in a tab bar along the bottom.
+- [ ] On the phone through the internet address: Admin shows "Admin is
+      turned off on this address" with steps, and title pages have no
+      Manage section. Through the Tailscale app address (http://driveflix)
+      admin works, including "Always allow for kids".

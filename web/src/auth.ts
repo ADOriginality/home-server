@@ -10,6 +10,8 @@ export interface User {
   disabled: boolean;
   created_at: string;
   locked_until?: string;
+  /** Set by the app: admin changes work from this address. */
+  admin_here?: boolean;
 }
 
 export interface AuthStatus {
@@ -17,6 +19,8 @@ export interface AuthStatus {
   setup_allowed_here: boolean;
   user: User | null;
   login_paused_until?: string;
+  /** False on the public internet address, where admin changes are off. */
+  admin_here?: boolean;
 }
 
 export interface Attempt {

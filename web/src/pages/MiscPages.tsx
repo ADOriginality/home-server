@@ -19,6 +19,26 @@ function Page({ title, children }: { title: string; children: React.ReactNode })
 }
 
 export function AdminPage({ me }: { me: User }) {
+  if (!me.admin_here) {
+    return (
+      <Page title="Admin">
+        <Card title="Admin is turned off on this address">
+          <p className="text-zinc-300">
+            For safety, settings, accounts and title changes (like allowing a title for kids) cannot be made through the internet address. Anyone
+            who learned your password could otherwise change things.
+          </p>
+          <p className="mt-3 text-zinc-400">To manage DriveFlix away from the PC:</p>
+          <ol className="mt-2 list-decimal space-y-1 pl-5 text-zinc-400">
+            <li>Install the Tailscale app on your phone and sign in with the same account you used for DriveFlix.</li>
+            <li>
+              Open the Tailscale address shown in Admin, Watch from anywhere on the PC under "Admin from your phone" (it looks like <code className="text-zinc-200">http://driveflix</code>).
+            </li>
+          </ol>
+          <p className="mt-3 text-zinc-400">Watching, My List and downloads work from anywhere as usual.</p>
+        </Card>
+      </Page>
+    );
+  }
   return (
     <Page title="Admin">
       <StatusPanel />
