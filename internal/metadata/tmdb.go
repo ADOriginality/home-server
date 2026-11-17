@@ -33,8 +33,9 @@ type Client struct {
 	// second, DriveFlix stays far below that.
 	MinInterval time.Duration
 
-	mu   sync.Mutex
-	last time.Time
+	mu    sync.Mutex
+	last  time.Time
+	keyMu sync.RWMutex
 }
 
 // ErrNoKey is returned when no TMDB API key is configured.
@@ -73,7 +74,8 @@ func (c *Client) wait(ctx context.Context) error {
 }
 
 func (c *Client) get(ctx context.Context, path string, q url.Values, out any) error {
-	if c.APIKey == "" {
+	key := c.Key()
+	if key == "" {
 		return ErrNoKey
 	}
 	if q == nil {
@@ -82,9 +84,9 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, out any) er
 	if c.Language != "" {
 		q.Set("language", c.Language)
 	}
-	bearer := strings.HasPrefix(c.APIKey, "eyJ")
+	bearer := strings.HasPrefix(key, "eyJ")
 	if !bearer {
-		q.Set("api_key", c.APIKey)
+		q.Set("api_key", key)
 	}
 	u := strings.TrimRight(c.APIBase, "/") + path + "?" + q.Encode()
 
@@ -99,7 +101,7 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, out any) er
 		}
 		req.Header.Set("Accept", "application/json")
 		if bearer {
-			req.Header.Set("Authorization", "Bearer "+c.APIKey)
+			req.Header.Set("Authorization", "Bearer "+key)
 		}
 		resp, err := c.HTTP.Do(req)
 		if err != nil {
@@ -208,18 +210,19 @@ type CastMember struct {
 
 // Details is the metadata DriveFlix stores for a title.
 type Details struct {
-	ID           int
-	Name         string
-	Year         int
-	Overview     string
-	Tagline      string
-	Rating       float64
-	Genres       []string
-	PosterPath   string
-	BackdropPath string
-	RuntimeMin   int
-	Cast         []CastMember
-	Seasons      []int // season numbers, shows only
+	ID            int
+	Name          string
+	Year          int
+	Overview      string
+	Tagline       string
+	Rating        float64
+	Genres        []string
+	PosterPath    string
+	BackdropPath  string
+	RuntimeMin    int
+	Cast          []CastMember
+	Seasons       []int  // season numbers, shows only
+	Certification string // US rating, e.g. "G", "PG-13", "TV-Y7"; "" if unknown
 }
 
 type detailsResp struct {
@@ -245,16 +248,31 @@ type detailsResp struct {
 			Character string `json:"character"`
 		} `json:"cast"`
 	} `json:"credits"`
+	ReleaseDates struct {
+		Results []struct {
+			Country string `json:"iso_3166_1"`
+			Dates   []struct {
+				Certification string `json:"certification"`
+				Type          int    `json:"type"`
+			} `json:"release_dates"`
+		} `json:"results"`
+	} `json:"release_dates"`
+	ContentRatings struct {
+		Results []struct {
+			Country string `json:"iso_3166_1"`
+			Rating  string `json:"rating"`
+		} `json:"results"`
+	} `json:"content_ratings"`
 }
 
 // Details fetches a movie or show with its top billed cast.
 func (c *Client) Details(ctx context.Context, kind string, id int) (*Details, error) {
-	path := "/movie/" + strconv.Itoa(id)
+	path, extra := "/movie/"+strconv.Itoa(id), "credits,release_dates"
 	if kind == "show" {
-		path = "/tv/" + strconv.Itoa(id)
+		path, extra = "/tv/"+strconv.Itoa(id), "credits,content_ratings"
 	}
 	var r detailsResp
-	if err := c.get(ctx, path, url.Values{"append_to_response": {"credits"}}, &r); err != nil {
+	if err := c.get(ctx, path, url.Values{"append_to_response": {extra}}, &r); err != nil {
 		return nil, err
 	}
 	d := &Details{ID: r.ID, Overview: r.Overview, Tagline: r.Tagline, Rating: r.VoteAverage,
@@ -274,6 +292,7 @@ func (c *Client) Details(ctx context.Context, kind string, id int) (*Details, er
 	for _, g := range r.Genres {
 		d.Genres = append(d.Genres, g.Name)
 	}
+	d.Certification = usCertification(r)
 	for i, cm := range r.Credits.Cast {
 		if i == 10 {
 			break
@@ -336,4 +355,51 @@ func (c *Client) Image(ctx context.Context, size, path string) ([]byte, error) {
 		return nil, fmt.Errorf("image download returned %d", resp.StatusCode)
 	}
 	return io.ReadAll(io.LimitReader(resp.Body, 10<<20))
+}
+
+// usCertification picks the US rating: for movies the theatrical (type 3)
+// certification if present, else any non-empty US one; for shows the US
+// content rating.
+func usCertification(r detailsResp) string {
+	for _, c := range r.ContentRatings.Results {
+		if c.Country == "US" && c.Rating != "" {
+			return strings.TrimSpace(c.Rating)
+		}
+	}
+	for _, c := range r.ReleaseDates.Results {
+		if c.Country != "US" {
+			continue
+		}
+		fallback := ""
+		for _, d := range c.Dates {
+			cert := strings.TrimSpace(d.Certification)
+			if cert == "" {
+				continue
+			}
+			if d.Type == 3 {
+				return cert
+			}
+			if fallback == "" {
+				fallback = cert
+			}
+		}
+		if fallback != "" {
+			return fallback
+		}
+	}
+	return ""
+}
+
+// Key returns the API key in use.
+func (c *Client) Key() string {
+	c.keyMu.RLock()
+	defer c.keyMu.RUnlock()
+	return c.APIKey
+}
+
+// SetKey changes the API key while DriveFlix runs (admin settings page).
+func (c *Client) SetKey(k string) {
+	c.keyMu.Lock()
+	c.APIKey = strings.TrimSpace(k)
+	c.keyMu.Unlock()
 }

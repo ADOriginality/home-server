@@ -78,3 +78,47 @@ export function keyAction(key: string): PlayerAction {
       return null;
   }
 }
+
+/** Choices remembered on this device between videos. */
+export interface PlayerPrefs {
+  volume: number;
+  muted: boolean;
+  /** Subtitle language last picked ("" = a track with no language), or "off". */
+  subtitles: string;
+}
+
+const PREFS_KEY = "driveflix.player";
+export const defaultPrefs: PlayerPrefs = { volume: 1, muted: false, subtitles: "off" };
+
+export function loadPrefs(store: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): PlayerPrefs {
+  try {
+    const raw = JSON.parse(store?.getItem(PREFS_KEY) ?? "null") as Partial<PlayerPrefs> | null;
+    if (!raw || typeof raw !== "object") return { ...defaultPrefs };
+    const volume = typeof raw.volume === "number" && raw.volume >= 0 && raw.volume <= 1 ? raw.volume : 1;
+    return { volume, muted: raw.muted === true, subtitles: typeof raw.subtitles === "string" ? raw.subtitles : "off" };
+  } catch {
+    return { ...defaultPrefs };
+  }
+}
+
+export function savePrefs(p: Partial<PlayerPrefs>, store: Pick<Storage, "getItem" | "setItem"> | undefined = globalThis.localStorage) {
+  try {
+    store?.setItem(PREFS_KEY, JSON.stringify({ ...loadPrefs(store), ...p }));
+  } catch {
+    // Private browsing or storage full: the choice just is not remembered.
+  }
+}
+
+/**
+ * Picks the subtitle track to show: the remembered language if this video
+ * has it, else a forced track (foreign dialogue only), else none.
+ */
+export function pickSubtitle(subs: { id: string; language?: string; forced?: boolean }[], pref: string): string {
+  if (pref !== "off") {
+    const match = subs.find((s) => !s.forced && (s.language ?? "") === pref) ?? subs.find((s) => (s.language ?? "") === pref);
+    if (match) return match.id;
+  }
+  return subs.find((s) => s.forced)?.id ?? "off";
+}
+
+export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];

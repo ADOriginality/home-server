@@ -91,11 +91,19 @@ func (t *Thumbnailer) grab(ctx context.Context, in, out string, dur float64) err
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	tmp := out + ".tmp.jpg"
-	// "thumbnail" picks the most representative of the next 50 frames, which
-	// avoids black or blurry frames; scale keeps tiles light.
-	cmd := exec.CommandContext(ctx, t.FFmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-		"-ss", strconv.FormatFloat(thumbAt(dur), 'f', 1, 64), "-i", in,
-		"-vf", "thumbnail=50,scale=w='min(960,iw)':h=-2,setsar=1", "-frames:v", "1", "-q:v", "4", tmp)
+	var cmd *exec.Cmd
+	if img := sidecarImage(in); img != "" {
+		// A thumbnail saved next to the video (YouTube downloads) is better
+		// than any frame; convert it (it may be WebP) to a light JPEG.
+		cmd = exec.CommandContext(ctx, t.FFmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+			"-i", img, "-vf", "scale=w='min(960,iw)':h=-2,setsar=1", "-frames:v", "1", "-q:v", "4", tmp)
+	} else {
+		// "thumbnail" picks the most representative of the next 50 frames,
+		// which avoids black or blurry frames; scale keeps tiles light.
+		cmd = exec.CommandContext(ctx, t.FFmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+			"-ss", strconv.FormatFloat(thumbAt(dur), 'f', 1, 64), "-i", in,
+			"-vf", "thumbnail=50,scale=w='min(960,iw)':h=-2,setsar=1", "-frames:v", "1", "-q:v", "4", tmp)
+	}
 	hideWindow(cmd)
 	if b, err := cmd.CombinedOutput(); err != nil {
 		os.Remove(tmp)

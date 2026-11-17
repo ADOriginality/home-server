@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { onSignedOut } from "./api";
 import { fetchStatus, logout, type AuthStatus, type User } from "./auth";
 import { LoginScreen, SetupScreen } from "./AuthScreens";
-import { BrowsePage, SearchPage } from "./pages/BrowsePage";
+import { BrowsePage, MyListPage, SearchPage } from "./pages/BrowsePage";
 import HomePage from "./pages/HomePage";
 import DownloadsPage from "./pages/DownloadsPage";
 import { AboutPage, AccountPage, AdminPage } from "./pages/MiscPages";
@@ -63,6 +63,8 @@ function Routes({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   if (path === "/") page = <HomePage />;
   else if (path === "/movies") page = <BrowsePage key="movie" kind="movie" />;
   else if (path === "/shows") page = <BrowsePage key="show" kind="show" />;
+  else if (path === "/videos") page = <BrowsePage key="video" kind="video" />;
+  else if (path === "/mylist") page = <MyListPage />;
   else if (path === "/search") page = <SearchPage />;
   else if ((m = matchPath("/title/:id", path))) page = <TitlePage key={m.id} id={Number(m.id)} />;
   else if (path === "/admin" && user.role === "admin") page = <AdminPage me={user} />;

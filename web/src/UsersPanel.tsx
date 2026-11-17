@@ -11,6 +11,7 @@ export default function UsersPanel({ me }: { me: User }) {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [showLog, setShowLog] = useState(false);
+  const [adding, setAdding] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -64,7 +65,21 @@ export default function UsersPanel({ me }: { me: User }) {
         ))}
       </ul>
 
-      {viewers.length === 0 && <AddViewer onAdded={() => void load()} />}
+      {viewers.length === 0 || adding ? (
+        <AddViewer
+          first={viewers.length === 0}
+          onAdded={(name, kids) => {
+            setAdding(false);
+            setNote(kids ? `Kids account ${name} added. It only sees kid-safe titles.` : `Account ${name} added.`);
+            void load();
+          }}
+          onCancel={viewers.length > 0 ? () => setAdding(false) : undefined}
+        />
+      ) : (
+        <Button variant="plain" onClick={() => setAdding(true)}>
+          Add another account
+        </Button>
+      )}
 
       <div className="mt-5 border-t border-zinc-800 pt-4">
         <button type="button" onClick={() => setShowLog(!showLog)} className="min-h-11 text-zinc-300 underline-offset-4 hover:underline">
@@ -94,7 +109,8 @@ function ViewerRow({ user, act }: { user: User; act: (fn: () => Promise<unknown>
         <span className="text-zinc-100">
           {user.username}
           <span className="ml-2 text-zinc-500">
-            Family{user.disabled ? ", turned off" : ""}
+            {user.kids ? <span className="font-semibold text-sky-300">Kids</span> : "Family"}
+            {user.disabled ? ", turned off" : ""}
             {user.locked_until ? ", locked" : ""}
           </span>
         </span>
@@ -104,6 +120,17 @@ function ViewerRow({ user, act }: { user: User; act: (fn: () => Promise<unknown>
             onClick={() => void act(() => updateUser(user.id, { can_download: !user.can_download }), "Saved.")}
           >
             Downloads {user.can_download ? "on" : "off"}
+          </Button>
+          <Button
+            variant="plain"
+            onClick={() =>
+              void act(
+                () => updateUser(user.id, { kids: !user.kids }),
+                user.kids ? `${user.username} now sees everything.` : `${user.username} now only sees kid-safe titles.`,
+              )
+            }
+          >
+            {user.kids ? "Kids mode on" : "Kids mode off"}
           </Button>
           <Button variant="plain" onClick={() => setResetting(!resetting)}>
             Reset password
@@ -151,34 +178,51 @@ function ViewerRow({ user, act }: { user: User; act: (fn: () => Promise<unknown>
   );
 }
 
-function AddViewer({ onAdded }: { onAdded: () => void }) {
+function AddViewer({ first, onAdded, onCancel }: { first: boolean; onAdded: (name: string, kids: boolean) => void; onCancel?: () => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [canDownload, setCanDownload] = useState(true);
+  const [kids, setKids] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
     try {
-      await createViewer(username, password, canDownload);
+      await createViewer(username, password, canDownload, kids);
       setUsername("");
       setPassword("");
-      onAdded();
+      onAdded(username, kids);
     } catch (err) {
       setError(errorMessage(err));
     }
   };
   return (
     <form onSubmit={submit} className="space-y-3 rounded-lg bg-zinc-800/40 p-4">
-      <h3 className="font-semibold text-zinc-200">Add the family account</h3>
+      <h3 className="font-semibold text-zinc-200">{first ? "Add a family account" : "Add another account"}</h3>
       <Field label="Username" value={username} onChange={(e) => setUsername(e.target.value)} required />
       <Field label="Password (12+ characters)" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
       <label className="flex min-h-11 items-center gap-3 text-zinc-300">
         <input type="checkbox" checked={canDownload} onChange={(e) => setCanDownload(e.target.checked)} className="size-5 accent-red-600" />
         Allow downloads for offline viewing
       </label>
+      <label className="flex min-h-11 items-start gap-3 text-zinc-300">
+        <input type="checkbox" checked={kids} onChange={(e) => setKids(e.target.checked)} className="mt-3 size-5 accent-sky-500" />
+        <span className="pt-2.5">
+          Kids account
+          <span className="block text-sm text-zinc-500">
+            Only shows G movies, TV-Y, TV-Y7 and TV-G shows, anything in Media\Videos\Kids, and titles you allow for kids.
+          </span>
+        </span>
+      </label>
       {error && <p role="alert" className="text-red-400">{error}</p>}
-      <Button type="submit">Add account</Button>
+      <div className="flex gap-2">
+        <Button type="submit">Add account</Button>
+        {onCancel && (
+          <Button type="button" variant="plain" onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
+      </div>
     </form>
   );
 }

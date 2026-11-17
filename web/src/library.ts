@@ -27,6 +27,7 @@ export interface FileNote {
 }
 
 export interface LibrarySummary {
+  videos?: number;
   movies: number;
   shows: number;
   episodes: number;
@@ -43,6 +44,7 @@ export interface LibrarySummary {
 export interface TitleItem {
   id: number;
   kind: "movie" | "show";
+  section?: "library" | "videos";
   name: string;
   year?: number;
   episodes: number;

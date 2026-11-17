@@ -95,6 +95,7 @@ type PlayFile struct {
 	RelPath     string          `json:"-"`
 	TitleID     int64           `json:"title_id"`
 	Kind        string          `json:"kind"`
+	Section     string          `json:"section"`
 	TitleName   string          `json:"title_name"`
 	Season      int             `json:"season,omitempty"`
 	Episode     int             `json:"episode,omitempty"`
@@ -112,6 +113,13 @@ type PlayFile struct {
 
 // Label is a short human description, e.g. "The Office S2 E3: The Dundies".
 func (p PlayFile) Label() string {
+	if p.Section == "videos" {
+		// Clips have no seasons: "Sign Language: Colors".
+		if p.EpisodeName != "" {
+			return p.TitleName + ": " + p.EpisodeName
+		}
+		return p.TitleName
+	}
 	if p.Kind == "show" && p.Episode > 0 {
 		l := fmt.Sprintf("%s S%d E%d", p.TitleName, p.Season, p.Episode)
 		if p.EpisodeName != "" {
@@ -131,7 +139,7 @@ func (s *Scanner) GetPlayFile(ctx context.Context, fileID int64) (PlayFile, erro
 	var audio, subs, backdrop, fetched, thumb string
 	var mtime int64
 	err := s.DB.QueryRowContext(ctx, `
-		SELECT m.id, m.rel_path, COALESCE(m.title_id, 0), COALESCE(t.kind, ''), COALESCE(t.name, ''),
+		SELECT m.id, m.rel_path, COALESCE(m.title_id, 0), COALESCE(t.kind, ''), COALESCE(t.section, ''), COALESCE(t.name, ''),
 			COALESCE(se.season_number, 0), COALESCE(e.episode_number, 0), COALESCE(e.name, ''), m.part,
 			COALESCE(m.duration_s, 0), COALESCE(m.video_codec, ''), m.audio_codecs, m.subtitle_tracks,
 			COALESCE(t.backdrop_path, ''), COALESCE(t.metadata_fetched_at, ''), m.size,
@@ -140,7 +148,7 @@ func (s *Scanner) GetPlayFile(ctx context.Context, fileID int64) (PlayFile, erro
 		LEFT JOIN titles t ON t.id = m.title_id
 		LEFT JOIN episodes e ON e.id = m.episode_id
 		LEFT JOIN seasons se ON se.id = e.season_id
-		WHERE m.id = ?`, fileID).Scan(&p.ID, &p.RelPath, &p.TitleID, &p.Kind, &p.TitleName, &p.Season, &p.Episode,
+		WHERE m.id = ?`, fileID).Scan(&p.ID, &p.RelPath, &p.TitleID, &p.Kind, &p.Section, &p.TitleName, &p.Season, &p.Episode,
 		&p.EpisodeName, &p.Part, &p.DurationS, &p.VideoCodec, &audio, &subs, &backdrop, &fetched, &p.Size,
 		&thumb, &mtime)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -247,14 +255,18 @@ type PlayTarget struct {
 type UserTitle struct {
 	TitleDetail
 	Watched bool        `json:"watched"`
+	InList  bool        `json:"in_list"`
 	Play    *PlayTarget `json:"play"`
 }
 
 // GetUserTitle returns a title with progress and the next thing to play.
-func (s *Scanner) GetUserTitle(ctx context.Context, userID, titleID int64) (UserTitle, error) {
+func (s *Scanner) GetUserTitle(ctx context.Context, userID, titleID int64, kids bool) (UserTitle, error) {
 	d, err := s.GetTitle(ctx, titleID)
 	if err != nil {
 		return UserTitle{}, err
+	}
+	if kids && !d.KidsAllowed {
+		return UserTitle{}, ErrNotFound // kids accounts cannot tell it exists
 	}
 	prog, err := s.ProgressFor(ctx, userID)
 	if err != nil {
@@ -275,6 +287,11 @@ func (s *Scanner) GetUserTitle(ctx context.Context, userID, titleID int64) (User
 		}
 	}
 	ut := UserTitle{TitleDetail: d}
+	var n int
+	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM my_list WHERE user_id = ? AND title_id = ?`,
+		userID, titleID).Scan(&n); err == nil {
+		ut.InList = n > 0
+	}
 	ids, err := s.orderedFiles(ctx, titleID)
 	if err != nil || len(ids) == 0 {
 		return ut, err
@@ -332,12 +349,13 @@ type ContinueItem struct {
 }
 
 // ContinueWatching lists titles a user is partway through, newest first.
-func (s *Scanner) ContinueWatching(ctx context.Context, userID int64, limit int) ([]ContinueItem, error) {
+func (s *Scanner) ContinueWatching(ctx context.Context, userID int64, kids bool, limit int) ([]ContinueItem, error) {
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT m.title_id, MAX(w.updated_at) AS last FROM watch_progress w
 		JOIN media_files m ON m.id = w.media_file_id
-		WHERE w.user_id = ? AND m.title_id IS NOT NULL AND m.is_extra = 0
-		GROUP BY m.title_id ORDER BY last DESC LIMIT ?`, userID, limit*2)
+		JOIN titles t ON t.id = m.title_id
+		WHERE w.user_id = ? AND m.is_extra = 0 AND (? = 0 OR (`+KidSafeSQL+`))
+		GROUP BY m.title_id ORDER BY last DESC LIMIT ?`, userID, kids, limit*2)
 	if err != nil {
 		return nil, err
 	}
@@ -385,7 +403,8 @@ func (s *Scanner) ContinueWatching(ctx context.Context, userID int64, limit int)
 
 // BrowseQuery filters the title grid.
 type BrowseQuery struct {
-	Kind    string // movie, show or ""
+	Kind    string // movie, show, video (Videos section) or ""
+	Kids    bool   // only titles a kids account may see
 	Genre   string
 	Q       string // search text: titles, cast, episode names
 	Sort    string // name, added, year, rating
@@ -398,9 +417,16 @@ type BrowseQuery struct {
 func (s *Scanner) Browse(ctx context.Context, userID int64, q BrowseQuery) ([]TitleListItem, int, error) {
 	where := []string{"1 = 1"}
 	var args []any
-	if q.Kind != "" {
-		where = append(where, "t.kind = ?")
-		args = append(args, q.Kind)
+	switch q.Kind {
+	case "movie":
+		where = append(where, "t.kind = 'movie'")
+	case "show":
+		where = append(where, "t.kind = 'show' AND t.section = 'library'")
+	case "video":
+		where = append(where, "t.section = 'videos'")
+	}
+	if q.Kids {
+		where = append(where, "("+KidSafeSQL+")")
 	}
 	if q.Genre != "" {
 		where = append(where, "EXISTS (SELECT 1 FROM json_each(t.genres) g WHERE g.value = ?)")
@@ -466,9 +492,10 @@ func escapeLike(s string) string {
 }
 
 // Genres returns genres in the library, most common first.
-func (s *Scanner) Genres(ctx context.Context) ([]string, error) {
+func (s *Scanner) Genres(ctx context.Context, kids bool) ([]string, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT g.value, COUNT(*) AS n FROM titles t, json_each(t.genres) g
-		GROUP BY g.value ORDER BY n DESC, g.value`)
+		WHERE ? = 0 OR (`+KidSafeSQL+`)
+		GROUP BY g.value ORDER BY n DESC, g.value`, kids)
 	if err != nil {
 		return nil, err
 	}
@@ -497,18 +524,27 @@ type Home struct {
 	Rows []HomeRow      `json:"rows"`
 }
 
-// HomeScreen builds the home rows for a user.
-func (s *Scanner) HomeScreen(ctx context.Context, userID int64) (Home, error) {
+// HomeScreen builds the home rows for a user. Kids accounts only see
+// kid-safe titles, with Videos near the top.
+func (s *Scanner) HomeScreen(ctx context.Context, userID int64, kids bool) (Home, error) {
 	h := Home{Rows: []HomeRow{}}
-	cw, err := s.ContinueWatching(ctx, userID, 20)
+	cw, err := s.ContinueWatching(ctx, userID, kids, 20)
 	if err != nil {
 		return h, err
 	}
 	if len(cw) > 0 {
 		h.Rows = append(h.Rows, HomeRow{ID: "continue", Title: "Continue Watching", Items: cw})
 	}
+	mine, err := s.MyList(ctx, userID, kids)
+	if err != nil {
+		return h, err
+	}
+	if len(mine) > 0 {
+		h.Rows = append(h.Rows, HomeRow{ID: "mylist", Title: "My List", Titles: mine})
+	}
 	add := func(id, title string, q BrowseQuery) error {
 		q.Limit = 30
+		q.Kids = kids
 		list, _, err := s.Browse(ctx, userID, q)
 		if err != nil {
 			return err
@@ -518,16 +554,24 @@ func (s *Scanner) HomeScreen(ctx context.Context, userID int64) (Home, error) {
 		}
 		return nil
 	}
-	if err := add("recent", "Recently Added", BrowseQuery{Sort: "added"}); err != nil {
-		return h, err
+	rows := []struct {
+		id, title string
+		q         BrowseQuery
+	}{
+		{"recent", "Recently Added", BrowseQuery{Sort: "added"}},
+		{"shows", "Shows", BrowseQuery{Kind: "show"}},
+		{"movies", "Movies", BrowseQuery{Kind: "movie"}},
+		{"videos", "Videos", BrowseQuery{Kind: "video"}},
 	}
-	if err := add("movies", "Movies", BrowseQuery{Kind: "movie"}); err != nil {
-		return h, err
+	if kids {
+		rows[0], rows[3] = rows[3], rows[0] // Videos first for kids
 	}
-	if err := add("shows", "Shows", BrowseQuery{Kind: "show"}); err != nil {
-		return h, err
+	for _, r := range rows {
+		if err := add(r.id, r.title, r.q); err != nil {
+			return h, err
+		}
 	}
-	genres, err := s.Genres(ctx)
+	genres, err := s.Genres(ctx, kids)
 	if err != nil {
 		return h, err
 	}
@@ -541,8 +585,9 @@ func (s *Scanner) HomeScreen(ctx context.Context, userID int64) (Home, error) {
 	}
 	// Hero: a title with a backdrop, changing through the day.
 	var heroID int64
-	err = s.DB.QueryRowContext(ctx, `SELECT id FROM titles WHERE backdrop_path IS NOT NULL
-		ORDER BY (id * 7919 + ?) % 1000 LIMIT 1`, time.Now().Unix()/3600).Scan(&heroID)
+	err = s.DB.QueryRowContext(ctx, `SELECT t.id FROM titles t WHERE t.backdrop_path IS NOT NULL
+		AND (? = 0 OR (`+KidSafeSQL+`))
+		ORDER BY (t.id * 7919 + ?) % 1000 LIMIT 1`, kids, time.Now().Unix()/3600).Scan(&heroID)
 	if err == nil {
 		t, err := scanTitle(s.DB.QueryRowContext(ctx, `SELECT `+titleCols+` FROM titles t WHERE t.id = ?`, heroID))
 		if err == nil {
@@ -550,4 +595,71 @@ func (s *Scanner) HomeScreen(ctx context.Context, userID int64) (Home, error) {
 		}
 	}
 	return h, nil
+}
+
+// KidSafeFile reports whether a kids account may play or download a file.
+func (s *Scanner) KidSafeFile(ctx context.Context, fileID int64) (bool, error) {
+	var ok bool
+	err := s.DB.QueryRowContext(ctx, `SELECT `+KidSafeSQL+` FROM media_files m JOIN titles t ON t.id = m.title_id
+		WHERE m.id = ?`, fileID).Scan(&ok)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return ok, err
+}
+
+// SetKidsOverride records the admin's choice for a title: "allow", "deny",
+// or "" to go back to the rating.
+func (s *Scanner) SetKidsOverride(ctx context.Context, titleID int64, v string) error {
+	if v != "" && v != "allow" && v != "deny" {
+		return fmt.Errorf("kids setting must be allow, deny or empty")
+	}
+	res, err := s.DB.ExecContext(ctx, `UPDATE titles SET kids_override = NULLIF(?, '') WHERE id = ?`, v, titleID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetInList adds a title to (or removes it from) a user's My List.
+func (s *Scanner) SetInList(ctx context.Context, userID, titleID int64, in bool) error {
+	var err error
+	if in {
+		_, err = s.DB.ExecContext(ctx, `INSERT INTO my_list (user_id, title_id, added_at) VALUES (?, ?, ?)
+			ON CONFLICT DO NOTHING`, userID, titleID, nowStr())
+		if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
+			return ErrNotFound
+		}
+	} else {
+		_, err = s.DB.ExecContext(ctx, `DELETE FROM my_list WHERE user_id = ? AND title_id = ?`, userID, titleID)
+	}
+	return err
+}
+
+// MyList returns a user's saved titles, newest first.
+func (s *Scanner) MyList(ctx context.Context, userID int64, kids bool) ([]TitleListItem, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+titleCols+`,
+			(SELECT COUNT(*) FROM episodes e JOIN seasons se ON se.id = e.season_id WHERE se.title_id = t.id),
+			(SELECT COUNT(*) FROM seasons se WHERE se.title_id = t.id)
+		FROM my_list l JOIN titles t ON t.id = l.title_id
+		WHERE l.user_id = ? AND (? = 0 OR (`+KidSafeSQL+`))
+		ORDER BY l.added_at DESC`, userID, kids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []TitleListItem{}
+	for rows.Next() {
+		var eps, seasons int
+		t, err := scanTitle(rows, &eps, &seasons)
+		if err != nil {
+			return nil, err
+		}
+		t.Episodes, t.Seasons = eps, seasons
+		out = append(out, t)
+	}
+	return out, rows.Err()
 }

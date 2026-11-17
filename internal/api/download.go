@@ -36,7 +36,7 @@ func (d Deps) downloadLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pf, err := d.Library.GetPlayFile(r.Context(), id)
-	if err != nil {
+	if err != nil || d.kidsBlocked(r, u, id) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
 		return
 	}
@@ -67,7 +67,7 @@ func (d Deps) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pf, err := d.Library.GetPlayFile(r.Context(), id)
-	if err != nil {
+	if err != nil || d.kidsBlocked(r, u, id) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
 		return
 	}

@@ -5,6 +5,8 @@ export interface User {
   username: string;
   role: "admin" | "viewer";
   can_download: boolean;
+  /** Kids accounts only see kid-safe titles. */
+  kids?: boolean;
   disabled: boolean;
   created_at: string;
   locked_until?: string;

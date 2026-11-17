@@ -94,12 +94,20 @@ func (p Paths) EnsureLayout(c *Config) error {
 		p.Logs, p.Backups, p.Media, p.Rips, p.Tools,
 	}
 	if c != nil {
-		for _, rel := range []string{c.Library.Movies, c.Library.Shows} {
+		for _, rel := range []string{c.Library.Movies, c.Library.Shows, c.Library.Videos} {
+			if rel == "" {
+				continue
+			}
 			abs, err := p.Abs(rel)
 			if err != nil {
 				return fmt.Errorf("library path %q: %w", rel, err)
 			}
 			dirs = append(dirs, abs)
+		}
+		if c.Library.Videos != "" {
+			if abs, err := p.Abs(c.Library.Videos + "/Kids"); err == nil {
+				dirs = append(dirs, abs)
+			}
 		}
 	}
 	for _, d := range dirs {

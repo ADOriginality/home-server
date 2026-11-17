@@ -15,6 +15,7 @@ import (
 type Summary struct {
 	Movies   int            `json:"movies"`
 	Shows    int            `json:"shows"`
+	Videos   int            `json:"videos"` // clip collections in Media/Videos
 	Episodes int            `json:"episodes"`
 	Files    int            `json:"files"`
 	Unplaced []UnplacedFile `json:"unplaced"`
@@ -42,7 +43,8 @@ func (s *Scanner) Summary(ctx context.Context) (Summary, error) {
 		dst *int
 	}{
 		{`SELECT COUNT(*) FROM titles WHERE kind = 'movie'`, &sum.Movies},
-		{`SELECT COUNT(*) FROM titles WHERE kind = 'show'`, &sum.Shows},
+		{`SELECT COUNT(*) FROM titles WHERE kind = 'show' AND section = 'library'`, &sum.Shows},
+		{`SELECT COUNT(*) FROM titles WHERE section = 'videos'`, &sum.Videos},
 		{`SELECT COUNT(*) FROM episodes`, &sum.Episodes},
 		{`SELECT COUNT(*) FROM media_files`, &sum.Files},
 	} {
@@ -119,8 +121,24 @@ type TitleListItem struct {
 	BackdropURL    string   `json:"backdrop_url,omitempty"`
 	ThumbURL       string   `json:"thumb_url,omitempty"`
 	MetadataStatus string   `json:"metadata_status"`
-	MetadataError  string   `json:"metadata_error,omitempty"`
+	// Section is "library" (movies and shows) or "videos".
+	Section       string `json:"section"`
+	Certification string `json:"certification,omitempty"`
+	KidsOverride  string `json:"kids_override,omitempty"` // "allow", "deny" or ""
+	KidsAllowed   bool   `json:"kids_allowed"`
+	MetadataError string `json:"metadata_error,omitempty"`
 }
+
+// KidsCertifications are the US ratings kids accounts see automatically:
+// G movies and TV-Y, TV-Y7, TV-G shows.
+var KidsCertifications = []string{"G", "TV-Y", "TV-Y7", "TV-G"}
+
+// KidSafeSQL is true for titles a kids account may see (titles table
+// aliased t): an admin "allow" wins, an admin "deny" blocks, otherwise
+// collections in Media/Videos/Kids and titles rated G/TV-Y/TV-Y7/TV-G.
+// Everything unrated stays hidden.
+const KidSafeSQL = `COALESCE(t.kids_override, '') = 'allow' OR (COALESCE(t.kids_override, '') != 'deny' AND
+	(t.kids_folder = 1 OR COALESCE(t.certification, '') IN ('G', 'TV-Y', 'TV-Y7', 'TV-G')))`
 
 // titleCols are the columns scanned by scanTitle, for a titles table aliased t.
 const titleCols = `t.id, t.kind, t.name, COALESCE(t.year, 0), COALESCE(t.tmdb_id, 0), t.added_at,
@@ -128,7 +146,8 @@ const titleCols = `t.id, t.kind, t.name, COALESCE(t.year, 0), COALESCE(t.tmdb_id
 	COALESCE(t.backdrop_path, ''), t.metadata_status, COALESCE(t.metadata_error, ''),
 	COALESCE(t.metadata_fetched_at, ''),
 	COALESCE((SELECT m.id || ':' || m.mtime FROM media_files m WHERE m.title_id = t.id
-		AND m.thumb_path IS NOT NULL AND m.thumb_path != '' ORDER BY m.is_extra, m.rel_path LIMIT 1), '')`
+		AND m.thumb_path IS NOT NULL AND m.thumb_path != '' ORDER BY m.is_extra, m.rel_path LIMIT 1), ''),
+	t.section, COALESCE(t.certification, ''), COALESCE(t.kids_override, ''), (` + KidSafeSQL + `)`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
@@ -136,7 +155,8 @@ func scanTitle(r rowScanner, extra ...any) (TitleListItem, error) {
 	var t TitleListItem
 	var genres, poster, backdrop, fetched, thumb string
 	dest := append([]any{&t.ID, &t.Kind, &t.Name, &t.Year, &t.TMDBID, &t.AddedAt, &t.Overview, &t.Rating,
-		&genres, &poster, &backdrop, &t.MetadataStatus, &t.MetadataError, &fetched, &thumb}, extra...)
+		&genres, &poster, &backdrop, &t.MetadataStatus, &t.MetadataError, &fetched, &thumb,
+		&t.Section, &t.Certification, &t.KidsOverride, &t.KidsAllowed}, extra...)
 	if err := r.Scan(dest...); err != nil {
 		return t, err
 	}

@@ -1,0 +1,199 @@
+package library
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func kidsLibrary(t *testing.T) *fixture {
+	f := newFixture(t)
+	f.write("Media/Movies/Beauty and the Beast (1991)/Beauty and the Beast (1991).mp4", "g")
+	f.write("Media/Movies/Heat (1995)/Heat (1995).mp4", "r")
+	f.write("Media/Movies/Home Movie (2020)/Home Movie (2020).mp4", "unrated")
+	f.write("Media/Shows/Baby Signing Time (2005)/Season 01/S01E01.mp4", "tvy")
+	f.write("Media/Videos/Kids/Ms Rachel/002 - Shapes [abcdefghijk].mp4", "2")
+	f.write("Media/Videos/Kids/Ms Rachel/001 - Colors [abcdefghijl].mp4", "1")
+	f.write("Media/Videos/Kids/Ms Rachel/001 - Colors [abcdefghijl].description", "Learn colors with Ms Rachel.")
+	f.write("Media/Videos/Woodworking/Dovetails.mp4", "adult video")
+	f.write("Media/Videos/Loose Clip.mp4", "loose")
+	f.s.Videos = "Media/Videos"
+	f.scan()
+	f.db.Exec(`UPDATE titles SET certification = 'G' WHERE name = 'Beauty and the Beast'`)
+	f.db.Exec(`UPDATE titles SET certification = 'R' WHERE name = 'Heat'`)
+	f.db.Exec(`UPDATE titles SET certification = 'TV-Y' WHERE name = 'Baby Signing Time'`)
+	return f
+}
+
+func names(list []TitleListItem) []string {
+	var out []string
+	for _, t := range list {
+		out = append(out, t.Name)
+	}
+	return out
+}
+
+func TestKidsSeeOnlyKidSafeTitles(t *testing.T) {
+	f := kidsLibrary(t)
+	ctx := context.Background()
+	u := f.user("daughter")
+	kids, _, err := f.s.Browse(ctx, u, BrowseQuery{Kids: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := names(kids)
+	want := []string{"Baby Signing Time", "Beauty and the Beast", "Ms Rachel"}
+	if len(got) != len(want) {
+		t.Fatalf("kids see %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("kids see %v, want %v", got, want)
+		}
+	}
+	all, _, _ := f.s.Browse(ctx, u, BrowseQuery{})
+	if len(all) != 7 {
+		t.Fatalf("adults see %v", names(all))
+	}
+
+	// Admin overrides beat the rating either way.
+	var heat, bab int64
+	f.db.QueryRow(`SELECT id FROM titles WHERE name = 'Heat'`).Scan(&heat)
+	f.db.QueryRow(`SELECT id FROM titles WHERE name = 'Beauty and the Beast'`).Scan(&bab)
+	f.s.SetKidsOverride(ctx, heat, "allow")
+	f.s.SetKidsOverride(ctx, bab, "deny")
+	kids, _, _ = f.s.Browse(ctx, u, BrowseQuery{Kids: true})
+	if g := names(kids); len(g) != 3 || g[1] != "Heat" {
+		t.Fatalf("after overrides kids see %v", g)
+	}
+	if _, err := f.s.GetUserTitle(ctx, u, bab, true); err != ErrNotFound {
+		t.Fatalf("denied title visible to kids: %v", err)
+	}
+	if _, err := f.s.GetUserTitle(ctx, u, bab, false); err != nil {
+		t.Fatalf("adults lost the title: %v", err)
+	}
+	f.s.SetKidsOverride(ctx, bab, "")
+	if _, err := f.s.GetUserTitle(ctx, u, bab, true); err != nil {
+		t.Fatalf("clearing the override should fall back to G rating: %v", err)
+	}
+	if err := f.s.SetKidsOverride(ctx, bab, "maybe"); err == nil {
+		t.Fatal("bad override accepted")
+	}
+
+	// Files follow their title.
+	var heatFile, rachelFile int64
+	f.db.QueryRow(`SELECT id FROM media_files WHERE rel_path LIKE '%Dovetails%'`).Scan(&heatFile)
+	f.db.QueryRow(`SELECT id FROM media_files WHERE rel_path LIKE '%Colors%'`).Scan(&rachelFile)
+	if ok, _ := f.s.KidSafeFile(ctx, heatFile); ok {
+		t.Fatal("adult video playable by kids")
+	}
+	if ok, _ := f.s.KidSafeFile(ctx, rachelFile); !ok {
+		t.Fatal("kids video blocked")
+	}
+
+	home, _ := f.s.HomeScreen(ctx, u, true)
+	for _, r := range home.Rows {
+		for _, title := range r.Titles {
+			if !title.KidsAllowed {
+				t.Fatalf("home row %s shows %s to kids", r.ID, title.Name)
+			}
+		}
+	}
+	if home.Rows[0].ID != "videos" {
+		t.Fatalf("kids home should start with Videos, got %s", home.Rows[0].ID)
+	}
+}
+
+func TestVideosCollections(t *testing.T) {
+	f := kidsLibrary(t)
+	ctx := context.Background()
+	u := f.user("me")
+	vids, _, _ := f.s.Browse(ctx, u, BrowseQuery{Kind: "video"})
+	if g := names(vids); len(g) != 3 {
+		t.Fatalf("videos %v", g)
+	}
+	shows, _, _ := f.s.Browse(ctx, u, BrowseQuery{Kind: "show"})
+	if g := names(shows); len(g) != 1 || g[0] != "Baby Signing Time" {
+		t.Fatalf("Shows should not include video collections: %v", g)
+	}
+	var id int64
+	f.db.QueryRow(`SELECT id FROM titles WHERE name = 'Ms Rachel'`).Scan(&id)
+	d, err := f.s.GetTitle(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Section != "videos" || !d.KidsAllowed || len(d.Seasons) != 1 || len(d.Seasons[0].Episodes) != 2 {
+		t.Fatalf("collection %+v", d)
+	}
+	e1, e2 := d.Seasons[0].Episodes[0], d.Seasons[0].Episodes[1]
+	if e1.Name != "001 - Colors" || e1.Overview != "Learn colors with Ms Rachel." || e2.Name != "002 - Shapes" {
+		t.Fatalf("episodes %+v / %+v", e1, e2)
+	}
+	pf, _ := f.s.GetPlayFile(ctx, e1.Files[0].ID)
+	if pf.Label() != "Ms Rachel: 001 - Colors" {
+		t.Fatalf("label %q", pf.Label())
+	}
+	// A new video that sorts first renumbers the collection without losing
+	// anything.
+	f.write("Media/Videos/Kids/Ms Rachel/000 - Hello.mp4", "0")
+	f.scan()
+	d, _ = f.s.GetTitle(ctx, id)
+	if len(d.Seasons[0].Episodes) != 3 || d.Seasons[0].Episodes[0].Name != "000 - Hello" || d.Seasons[0].Episodes[2].Name != "002 - Shapes" {
+		t.Fatalf("after adding: %+v", d.Seasons[0].Episodes)
+	}
+	os.Remove(filepath.Join(f.paths.Root, "Media/Videos/Kids/Ms Rachel/000 - Hello.mp4"))
+	f.scan()
+	d, _ = f.s.GetTitle(ctx, id)
+	if len(d.Seasons[0].Episodes) != 2 {
+		t.Fatalf("after removing: %+v", d.Seasons[0].Episodes)
+	}
+}
+
+func TestMyList(t *testing.T) {
+	f := kidsLibrary(t)
+	ctx := context.Background()
+	u := f.user("me")
+	var heat, bab int64
+	f.db.QueryRow(`SELECT id FROM titles WHERE name = 'Heat'`).Scan(&heat)
+	f.db.QueryRow(`SELECT id FROM titles WHERE name = 'Beauty and the Beast'`).Scan(&bab)
+	f.s.SetInList(ctx, u, heat, true)
+	f.s.SetInList(ctx, u, bab, true)
+	f.s.SetInList(ctx, u, bab, true) // twice is fine
+	list, _ := f.s.MyList(ctx, u, false)
+	if len(list) != 2 {
+		t.Fatalf("list %v", names(list))
+	}
+	if kidsList, _ := f.s.MyList(ctx, u, true); len(kidsList) != 1 || kidsList[0].Name != "Beauty and the Beast" {
+		t.Fatalf("kids list %v", names(kidsList))
+	}
+	ut, _ := f.s.GetUserTitle(ctx, u, heat, false)
+	if !ut.InList {
+		t.Fatal("in_list false")
+	}
+	f.s.SetInList(ctx, u, heat, false)
+	if list, _ := f.s.MyList(ctx, u, false); len(list) != 1 {
+		t.Fatalf("after removing %v", names(list))
+	}
+	if err := f.s.SetInList(ctx, u, 99999, true); err != ErrNotFound {
+		t.Fatalf("unknown title: %v", err)
+	}
+	if home, _ := f.s.HomeScreen(ctx, u, false); home.Rows[0].ID != "mylist" {
+		t.Fatalf("My List row missing: %s", home.Rows[0].ID)
+	}
+}
+
+func TestParseVideo(t *testing.T) {
+	cases := map[string]VideoInfo{
+		"Ms Rachel/Colors.mp4":                    {CollectionKey: "Ms Rachel", CollectionName: "Ms Rachel", Title: "Colors"},
+		"Kids/Ms Rachel/Colors [dQw4w9WgXcQ].mp4": {CollectionKey: "Kids/Ms Rachel", CollectionName: "Ms Rachel", Kids: true, Title: "Colors"},
+		"kids/Colors.mp4":                         {CollectionKey: "Kids", CollectionName: "Kids Videos", Kids: true, Title: "Colors"},
+		"Loose_Clip.mp4":                          {CollectionKey: "", CollectionName: "Other Videos", Title: "Loose Clip"},
+		"Ms Rachel/Season 2/Shapes.mp4":           {CollectionKey: "Ms Rachel", CollectionName: "Ms Rachel", Title: "Shapes"},
+	}
+	for in, want := range cases {
+		if got := ParseVideo(in); got != want {
+			t.Errorf("%q: got %+v want %+v", in, got, want)
+		}
+	}
+}

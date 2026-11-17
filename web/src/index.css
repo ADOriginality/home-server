@@ -7,6 +7,7 @@
   /* Tiles visible per row (the fraction shows a peek of the next one). */
   --cols: 2.15;
   --tile-gap: 0.5rem;
+  --page-bg: #141414;
 }
 @media (min-width: 640px) {
   :root { --cols: 3.15; }
@@ -29,7 +30,7 @@ body {
 }
 
 body {
-  background: #141414;
+  background: var(--page-bg);
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
@@ -50,4 +51,25 @@ body {
 }
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/* Kids accounts: a brighter night sky, bigger tiles and rounder corners
+   so small hands and eyes find things easily. */
+.kids {
+  --page-bg: #151a44;
+  --cols: 1.6;
+  --tile-gap: 0.75rem;
+  background: var(--page-bg);
+}
+@media (min-width: 640px) {
+  .kids { --cols: 2.4; }
+}
+@media (min-width: 1024px) {
+  .kids { --cols: 3.3; --tile-gap: 0.9rem; }
+}
+@media (min-width: 1400px) {
+  .kids { --cols: 4.2; }
+}
+.kids .rounded-md {
+  border-radius: 0.9rem;
 }

@@ -75,12 +75,19 @@ func (f *fakeTMDB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/movie/321612":
 		j(map[string]any{"id": 321612, "title": "Beauty and the Beast", "release_date": "2017-03-16", "runtime": 129, "overview": "Live action."})
 	case "/movie/10020":
-		j(map[string]any{"id": 10020, "title": "Beauty and the Beast", "release_date": "1991-11-13", "runtime": 84, "overview": "Animated."})
+		j(map[string]any{"id": 10020, "title": "Beauty and the Beast", "release_date": "1991-11-13", "runtime": 84, "overview": "Animated.",
+			"release_dates": map[string]any{"results": []any{
+				map[string]any{"iso_3166_1": "GB", "release_dates": []any{map[string]any{"certification": "U", "type": 3}}},
+				map[string]any{"iso_3166_1": "US", "release_dates": []any{
+					map[string]any{"certification": "", "type": 1},
+					map[string]any{"certification": "G", "type": 3}}},
+			}}})
 	case "/movie/949":
 		j(map[string]any{"id": 949, "title": "Heat", "release_date": "1995-12-15", "overview": "Cops and robbers.", "poster_path": "/heat.jpg"})
 	case "/tv/100":
 		j(map[string]any{"id": 100, "name": "Baby Signing Time", "first_air_date": "2005-01-01", "overview": "Signs for babies.",
-			"poster_path": "/bst.jpg", "episode_run_time": []int{30}, "seasons": []any{map[string]any{"season_number": 1}}})
+			"poster_path": "/bst.jpg", "episode_run_time": []int{30}, "seasons": []any{map[string]any{"season_number": 1}},
+			"content_ratings": map[string]any{"results": []any{map[string]any{"iso_3166_1": "US", "rating": "TV-Y"}}}})
 	case "/tv/100/season/1":
 		j(map[string]any{"episodes": []any{
 			map[string]any{"episode_number": 1, "name": "My First Signs", "overview": "Mommy, daddy, milk.", "still_path": "/s1e1.jpg", "air_date": "2005-01-01"},
@@ -355,5 +362,30 @@ func TestSameNameWithoutFileFallsBackToTopResult(t *testing.T) {
 	e.w.Run(context.Background())
 	if got := e.str(`SELECT tmdb_id FROM titles WHERE id = ?`, id); got != "321612" {
 		t.Fatalf("got %s", got)
+	}
+}
+
+func TestCertificationsStored(t *testing.T) {
+	e := newEnv(t)
+	movie := e.title("movie", "Beauty and the Beast", 1991, 10020)
+	show := e.title("show", "Baby Signing Time", 2005, 0)
+	if _, err := e.w.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.str(`SELECT certification FROM titles WHERE id = ?`, movie); got != "G" {
+		t.Fatalf("movie certification %q", got)
+	}
+	if got := e.str(`SELECT certification FROM titles WHERE id = ?`, show); got != "TV-Y" {
+		t.Fatalf("show certification %q", got)
+	}
+}
+
+func TestVideosSectionSkipsTMDB(t *testing.T) {
+	e := newEnv(t)
+	id := e.title("show", "Ms Rachel", 0, 0)
+	e.db.Exec(`UPDATE titles SET section = 'videos' WHERE id = ?`, id)
+	res, _ := e.w.Run(context.Background())
+	if res.Checked != 0 || e.fake.hits["/search/tv"] != 0 {
+		t.Fatalf("videos collection was sent to TMDB: %+v", res)
 	}
 }

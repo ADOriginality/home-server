@@ -4,6 +4,7 @@ import type { User } from "../auth";
 import { fetchHealth, type Health } from "../health";
 import LibraryPanel from "../LibraryPanel";
 import RemotePanel from "../RemotePanel";
+import SettingsPanel from "../SettingsPanel";
 import StatusPanel from "../StatusPanel";
 import { Card } from "../ui";
 import UsersPanel from "../UsersPanel";
@@ -24,6 +25,7 @@ export function AdminPage({ me }: { me: User }) {
       <RemotePanel />
       <LibraryPanel />
       <UsersPanel me={me} />
+      <SettingsPanel />
     </Page>
   );
 }
@@ -32,7 +34,7 @@ export function AccountPage({ me, onSignOut }: { me: User; onSignOut: () => void
   return (
     <Page title="Account">
       <Card title={me.username}>
-        <p className="mb-4 text-zinc-400">{me.role === "admin" ? "Admin account" : "Family account"}</p>
+        <p className="mb-4 text-zinc-400">{me.role === "admin" ? "Admin account" : me.kids ? "Kids account" : "Family account"}</p>
         <button type="button" onClick={onSignOut} className="min-h-11 rounded-lg bg-zinc-800 px-4 font-semibold ring-1 ring-zinc-700 hover:bg-zinc-700">
           Sign out
         </button>

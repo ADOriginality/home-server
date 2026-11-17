@@ -14,6 +14,11 @@ export interface Title {
   episodes: number;
   seasons: number;
   added_at: string;
+  /** "videos" for clip collections from Media\Videos. */
+  section?: "library" | "videos";
+  certification?: string;
+  kids_override?: "" | "allow" | "deny";
+  kids_allowed?: boolean;
 }
 
 export interface Progress {
@@ -59,6 +64,7 @@ export interface TitleDetail extends Omit<Title, "seasons"> {
   files: MediaFile[];
   seasons: Season[];
   watched: boolean;
+  in_list?: boolean;
   play: { file_id: number; label: string; position_s: number; resume: boolean } | null;
 }
 
@@ -107,6 +113,8 @@ export interface Playback {
   mobile_ready?: boolean;
 }
 
+export const fetchMyList = () => get<{ titles: Title[] }>("/api/v1/mylist").then((r) => r.titles);
+
 export interface BrowseParams {
   kind?: string;
   genre?: string;
@@ -130,6 +138,12 @@ export function browse(p: BrowseParams) {
 
 export const fetchPlayback = (fileId: number, caps: string) =>
   get<Playback>(`/api/v1/media/${fileId}/playback?caps=${encodeURIComponent(caps)}`);
+
+export const setInList = (titleId: number, inList: boolean) =>
+  request<void>(inList ? "POST" : "DELETE", `/api/v1/titles/${titleId}/list`);
+
+export const setKidsOverride = (titleId: number, kids: "" | "allow" | "deny") =>
+  post<void>(`/api/v1/admin/titles/${titleId}/kids`, { kids });
 
 export const setWatched = (titleId: number, watched: boolean, fileId?: number) =>
   post<void>(`/api/v1/titles/${titleId}/watched`, { watched, file_id: fileId });

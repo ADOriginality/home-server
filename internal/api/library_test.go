@@ -36,7 +36,7 @@ func newLibraryAPI(t *testing.T) (http.Handler, *library.Scanner, config.Paths) 
 	}
 	t.Cleanup(func() { d.Close() })
 	d.Migrate(context.Background())
-	s := &library.Scanner{DB: d, Paths: paths, Movies: "Media/Movies", Shows: "Media/Shows", Prober: stubProber{}}
+	s := &library.Scanner{DB: d, Paths: paths, Movies: "Media/Movies", Shows: "Media/Shows", Videos: "Media/Videos", Prober: stubProber{}}
 	t.Cleanup(s.Wait)
 	a := auth.NewService(d, slog.New(slog.DiscardHandler), nil)
 	if _, err := a.Setup(context.Background(), "anthony", adminPW); err != nil {

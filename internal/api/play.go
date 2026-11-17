@@ -25,7 +25,7 @@ func idParam(r *http.Request, name string) (int64, bool) {
 
 func (d Deps) home(w http.ResponseWriter, r *http.Request) {
 	u, _ := CurrentUser(r.Context())
-	h, err := d.Library.HomeScreen(r.Context(), u.ID)
+	h, err := d.Library.HomeScreen(r.Context(), u.ID, u.Kids)
 	if err != nil {
 		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
 		return
@@ -38,8 +38,8 @@ func (d Deps) browse(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	bq := library.BrowseQuery{Kind: q.Get("kind"), Genre: q.Get("genre"), Q: q.Get("q"),
 		Sort: q.Get("sort"), Watched: q.Get("watched")}
-	if bq.Kind != "" && bq.Kind != "movie" && bq.Kind != "show" {
-		WriteError(w, http.StatusBadRequest, "bad_request", "kind must be movie or show")
+	if bq.Kind != "" && bq.Kind != "movie" && bq.Kind != "show" && bq.Kind != "video" {
+		WriteError(w, http.StatusBadRequest, "bad_request", "kind must be movie, show or video")
 		return
 	}
 	page, _ := strconv.Atoi(q.Get("page"))
@@ -52,6 +52,7 @@ func (d Deps) browse(w http.ResponseWriter, r *http.Request) {
 	}
 	bq.Offset = (page - 1) * bq.Limit
 	u, _ := CurrentUser(r.Context())
+	bq.Kids = u.Kids
 	list, total, err := d.Library.Browse(r.Context(), u.ID, bq)
 	if err != nil {
 		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
@@ -61,7 +62,8 @@ func (d Deps) browse(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d Deps) genres(w http.ResponseWriter, r *http.Request) {
-	g, err := d.Library.Genres(r.Context())
+	u, _ := CurrentUser(r.Context())
+	g, err := d.Library.Genres(r.Context(), u.Kids)
 	if err != nil {
 		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
 		return
@@ -76,7 +78,7 @@ func (d Deps) userTitle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, _ := CurrentUser(r.Context())
-	t, err := d.Library.GetUserTitle(r.Context(), u.ID, id)
+	t, err := d.Library.GetUserTitle(r.Context(), u.ID, id, u.Kids)
 	if errors.Is(err, library.ErrNotFound) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such title")
 		return
@@ -141,7 +143,7 @@ type nextOut struct {
 func (d Deps) mediaPath(rel string) (string, error) {
 	clean := path.Clean(strings.ReplaceAll(rel, `\`, "/"))
 	allowed := false
-	for _, root := range []string{d.Library.Movies, d.Library.Shows} {
+	for _, root := range []string{d.Library.Movies, d.Library.Shows, d.Library.Videos} {
 		if root != "" && strings.HasPrefix(clean, path.Clean(root)+"/") {
 			allowed = true
 		}
@@ -158,6 +160,11 @@ func (d Deps) playback(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, "bad_request", "invalid file id")
 		return
 	}
+	u, _ := CurrentUser(r.Context())
+	if d.kidsBlocked(r, u, id) {
+		WriteError(w, http.StatusNotFound, "not_found", "no such file")
+		return
+	}
 	pf, err := d.Library.GetPlayFile(r.Context(), id)
 	if errors.Is(err, library.ErrNotFound) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
@@ -167,7 +174,6 @@ func (d Deps) playback(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
 		return
 	}
-	u, _ := CurrentUser(r.Context())
 	dec := stream.Decide(stream.File{RelPath: pf.RelPath, VideoCodec: pf.VideoCodec, AudioCodecs: pf.AudioCodecs},
 		stream.ParseCaps(r.URL.Query().Get("caps")))
 	out := playbackOut{File: pf, Label: pf.Label(), Mode: dec.Mode, Reason: dec.Reason,
@@ -203,13 +209,23 @@ func (d Deps) playback(w http.ResponseWriter, r *http.Request) {
 		out.Subtitles = append(out.Subtitles, subtitleOut{ID: "e" + strconv.Itoa(st.Index), Label: label,
 			Language: st.Language, Forced: st.Forced, URL: fmt.Sprintf("/api/v1/subs/%d/e%d.vtt", pf.ID, st.Index)})
 	}
-	if next, err := d.Library.NextFile(r.Context(), pf.ID); err == nil && next > 0 {
+	if next, err := d.Library.NextFile(r.Context(), pf.ID); err == nil && next > 0 && !d.kidsBlocked(r, u, next) {
 		if np, err := d.Library.GetPlayFile(r.Context(), next); err == nil {
 			out.Next = &nextOut{FileID: next, Label: np.Label()}
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	WriteJSON(w, http.StatusOK, out)
+}
+
+// kidsBlocked reports whether a kids account must not open a file. Errors
+// count as blocked so a database hiccup never leaks a grown up title.
+func (d Deps) kidsBlocked(r *http.Request, u auth.User, fileID int64) bool {
+	if !u.Kids {
+		return false
+	}
+	ok, err := d.Library.KidSafeFile(r.Context(), fileID)
+	return err != nil || !ok
 }
 
 // verifyMediaToken checks a signed ?t= token and that its user may still
@@ -233,8 +249,13 @@ func (d Deps) streamFile(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, "bad_request", "invalid file id")
 		return
 	}
-	if _, err := d.verifyMediaToken(r, fmt.Sprintf("stream:%d", id)); err != nil {
+	u, err := d.verifyMediaToken(r, fmt.Sprintf("stream:%d", id))
+	if err != nil {
 		WriteError(w, http.StatusForbidden, "bad_token", err.Error())
+		return
+	}
+	if d.kidsBlocked(r, u, id) {
+		WriteError(w, http.StatusNotFound, "not_found", "no such file")
 		return
 	}
 	pf, err := d.Library.GetPlayFile(r.Context(), id)
@@ -302,6 +323,10 @@ func (d Deps) subtitles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	track := strings.TrimSuffix(chi.URLParam(r, "track"), ".vtt")
+	if u, _ := CurrentUser(r.Context()); d.kidsBlocked(r, u, id) {
+		WriteError(w, http.StatusNotFound, "not_found", "no such file")
+		return
+	}
 	pf, err := d.Library.GetPlayFile(r.Context(), id)
 	if err != nil {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
@@ -371,6 +396,10 @@ func (d Deps) saveProgress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, _ := CurrentUser(r.Context())
+	if d.kidsBlocked(r, u, id) {
+		WriteError(w, http.StatusNotFound, "not_found", "no such file")
+		return
+	}
 	done, err := d.Library.SaveProgress(r.Context(), u.ID, id, body.PositionS, body.DurationS)
 	if errors.Is(err, library.ErrNotFound) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
@@ -406,4 +435,70 @@ func (d Deps) setWatched(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (d Deps) setInList(w http.ResponseWriter, r *http.Request) {
+	id, ok := idParam(r, "id")
+	if !ok {
+		WriteError(w, http.StatusBadRequest, "bad_request", "invalid title id")
+		return
+	}
+	u, _ := CurrentUser(r.Context())
+	if u.Kids {
+		if _, err := d.Library.GetUserTitle(r.Context(), u.ID, id, true); err != nil {
+			WriteError(w, http.StatusNotFound, "not_found", "no such title")
+			return
+		}
+	}
+	err := d.Library.SetInList(r.Context(), u.ID, id, r.Method != http.MethodDelete)
+	if errors.Is(err, library.ErrNotFound) {
+		WriteError(w, http.StatusNotFound, "not_found", "no such title")
+		return
+	}
+	if err != nil {
+		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// setKidsOverride lets the admin allow or hide one title for kids
+// accounts, whatever its rating says.
+func (d Deps) setKidsOverride(w http.ResponseWriter, r *http.Request) {
+	id, ok := idParam(r, "id")
+	if !ok {
+		WriteError(w, http.StatusBadRequest, "bad_request", "invalid title id")
+		return
+	}
+	var body struct {
+		Kids string `json:"kids"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	if body.Kids != "" && body.Kids != "allow" && body.Kids != "deny" {
+		WriteError(w, http.StatusBadRequest, "bad_request", "kids must be allow, deny or empty")
+		return
+	}
+	err := d.Library.SetKidsOverride(r.Context(), id, body.Kids)
+	if errors.Is(err, library.ErrNotFound) {
+		WriteError(w, http.StatusNotFound, "not_found", "no such title")
+		return
+	}
+	if err != nil {
+		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (d Deps) myList(w http.ResponseWriter, r *http.Request) {
+	u, _ := CurrentUser(r.Context())
+	list, err := d.Library.MyList(r.Context(), u.ID, u.Kids)
+	if err != nil {
+		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	WriteJSON(w, http.StatusOK, map[string]any{"titles": list})
 }
