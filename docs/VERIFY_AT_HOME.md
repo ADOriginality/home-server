@@ -374,3 +374,7 @@ Checks:
       picture work in Chrome and Edge; picture in picture on iPhone Safari.
 - [ ] Settings: turn on LAN access, restart, and open
       http://<PC address>:8484 from a phone on the same Wi-Fi.
+- [ ] Video categories: make Media\Videos\Science\Space\001 - Planets.mp4
+      and Media\Videos\History\Rome\001 - Founding.mp4, scan: the Videos
+      page shows Science and History buttons and headings. Kids\Math\...
+      shows a Math button for the kids account.
