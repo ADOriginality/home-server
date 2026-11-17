@@ -30,6 +30,9 @@ type ServerConfig struct {
 type LibraryConfig struct {
 	Movies string `yaml:"movies"`
 	Shows  string `yaml:"shows"`
+	// Videos holds clips such as downloaded lessons, one folder per
+	// collection. A Kids subfolder marks them safe for kids accounts.
+	Videos string `yaml:"videos"`
 	// RescanMinutes is how often the library is rescanned. 0 turns
 	// automatic rescans off (a scan still runs at startup).
 	RescanMinutes int `yaml:"rescan_minutes"`
@@ -57,7 +60,7 @@ type LogConfig struct {
 func Default() Config {
 	return Config{
 		Server:  ServerConfig{Port: 8484},
-		Library: LibraryConfig{Movies: "Media/Movies", Shows: "Media/Shows", RescanMinutes: 30},
+		Library: LibraryConfig{Movies: "Media/Movies", Shows: "Media/Shows", Videos: "Media/Videos", RescanMinutes: 30},
 		Remote:  RemoteConfig{Enabled: false, Hostname: "driveflix"},
 		Log:     LogConfig{Level: "info"},
 	}
@@ -120,6 +123,11 @@ func (c Config) Validate() error {
 			return fmt.Errorf("%s must be a path inside the DriveFlix folder: %w", name, err)
 		}
 	}
+	if c.Library.Videos != "" {
+		if _, err := SafeJoin("/root", c.Library.Videos); err != nil {
+			return fmt.Errorf("library.videos must be a path inside the DriveFlix folder: %w", err)
+		}
+	}
 	if c.Library.RescanMinutes < 0 {
 		return fmt.Errorf("library.rescan_minutes must be 0 or more")
 	}
@@ -135,6 +143,20 @@ func (c Config) Validate() error {
 // applies fn and writes it back, so settings changed in the app never copy
 // an environment-only secret onto the drive.
 func Update(file string, fn func(*Config)) (Config, error) {
+	cfg, err := Stored(file)
+	if err != nil {
+		return cfg, err
+	}
+	fn(&cfg)
+	if err := cfg.Validate(); err != nil {
+		return cfg, err
+	}
+	return cfg, Save(file, cfg)
+}
+
+// Stored reads the config file as saved on the drive, without environment
+// overrides. A missing file gives the defaults.
+func Stored(file string) (Config, error) {
 	cfg := Default()
 	raw, err := os.ReadFile(file)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -147,9 +169,5 @@ func Update(file string, fn func(*Config)) (Config, error) {
 			return cfg, fmt.Errorf("parse %s: %w", file, err)
 		}
 	}
-	fn(&cfg)
-	if err := cfg.Validate(); err != nil {
-		return cfg, err
-	}
-	return cfg, Save(file, cfg)
+	return cfg, nil
 }

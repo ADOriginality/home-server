@@ -44,6 +44,7 @@ type User struct {
 	Username    string `json:"username"`
 	Role        string `json:"role"`
 	CanDownload bool   `json:"can_download"`
+	Kids        bool   `json:"kids"`
 	Disabled    bool   `json:"disabled"`
 	CreatedAt   string `json:"created_at"`
 	LockedUntil string `json:"locked_until,omitempty"`
@@ -55,6 +56,7 @@ func (u User) IsAdmin() bool { return u.Role == RoleAdmin }
 var (
 	ErrInvalidCredentials = errors.New("Wrong username or password.")
 	ErrNoSession          = errors.New("Please sign in.")
+	ErrAdminKids          = errors.New("The admin account cannot be a kids account.")
 	ErrSetupDone          = errors.New("Setup has already been completed.")
 	ErrUsernameTaken      = errors.New("That username is already taken.")
 	ErrBadUsername        = errors.New("Usernames are 2 to 32 letters, numbers, dots, dashes or underscores.")
@@ -165,11 +167,11 @@ func (s *Service) CreateUser(ctx context.Context, username, password, role strin
 	return s.GetUser(ctx, id)
 }
 
-const userCols = `id, username, role, can_download, disabled, created_at, COALESCE(locked_until, '')`
+const userCols = `id, username, role, can_download, kids, disabled, created_at, COALESCE(locked_until, '')`
 
 func scanUser(r interface{ Scan(...any) error }) (User, error) {
 	var u User
-	err := r.Scan(&u.ID, &u.Username, &u.Role, &u.CanDownload, &u.Disabled, &u.CreatedAt, &u.LockedUntil)
+	err := r.Scan(&u.ID, &u.Username, &u.Role, &u.CanDownload, &u.Kids, &u.Disabled, &u.CreatedAt, &u.LockedUntil)
 	return u, err
 }
 
@@ -513,6 +515,7 @@ type UserPatch struct {
 	Password    *string `json:"password"`
 	Disabled    *bool   `json:"disabled"`
 	CanDownload *bool   `json:"can_download"`
+	Kids        *bool   `json:"kids"`
 	Unlock      bool    `json:"unlock"`
 }
 
@@ -556,6 +559,14 @@ func (s *Service) UpdateUser(ctx context.Context, id int64, p UserPatch) (User, 
 	}
 	if p.CanDownload != nil {
 		if _, err := s.DB.ExecContext(ctx, `UPDATE users SET can_download = ? WHERE id = ?`, *p.CanDownload, id); err != nil {
+			return u, err
+		}
+	}
+	if p.Kids != nil {
+		if *p.Kids && u.IsAdmin() {
+			return u, ErrAdminKids
+		}
+		if _, err := s.DB.ExecContext(ctx, `UPDATE users SET kids = ? WHERE id = ?`, *p.Kids, id); err != nil {
 			return u, err
 		}
 	}

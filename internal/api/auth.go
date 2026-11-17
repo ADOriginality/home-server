@@ -215,6 +215,8 @@ func writeAuthError(w http.ResponseWriter, err error) {
 		WriteError(w, http.StatusBadRequest, "invalid", err.Error())
 	case errors.Is(err, auth.ErrUsernameTaken):
 		WriteError(w, http.StatusConflict, "taken", err.Error())
+	case errors.Is(err, auth.ErrAdminKids):
+		WriteError(w, http.StatusBadRequest, "invalid", err.Error())
 	case errors.Is(err, auth.ErrSetupDone):
 		WriteError(w, http.StatusConflict, "setup_done", err.Error())
 	case errors.Is(err, auth.ErrNotFound):
@@ -269,6 +271,7 @@ func (d Deps) createUser(w http.ResponseWriter, r *http.Request) {
 		Username    string `json:"username"`
 		Password    string `json:"password"`
 		CanDownload *bool  `json:"can_download"`
+		Kids        bool   `json:"kids"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -278,6 +281,12 @@ func (d Deps) createUser(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeAuthError(w, err)
 		return
+	}
+	if body.Kids {
+		if u, err = d.Auth.UpdateUser(r.Context(), u.ID, auth.UserPatch{Kids: &body.Kids}); err != nil {
+			writeAuthError(w, err)
+			return
+		}
 	}
 	WriteJSON(w, http.StatusCreated, map[string]any{"user": u})
 }

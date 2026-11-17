@@ -51,12 +51,12 @@ func TestProgressAndNextUp(t *testing.T) {
 	}
 	var showID int64
 	f.db.QueryRow(`SELECT id FROM titles WHERE name = 'Baby Signing Time'`).Scan(&showID)
-	ut, _ := f.s.GetUserTitle(ctx, u, showID)
+	ut, _ := f.s.GetUserTitle(ctx, u, showID, false)
 	if ut.Play == nil || ut.Play.FileID != ep1 || ut.Play.Resume {
 		t.Fatalf("under 30s should start from the top: %+v", ut.Play)
 	}
 	f.s.SaveProgress(ctx, u, ep1, 45, 60)
-	ut, _ = f.s.GetUserTitle(ctx, u, showID)
+	ut, _ = f.s.GetUserTitle(ctx, u, showID, false)
 	if !ut.Play.Resume || ut.Play.PositionS != 45 {
 		t.Fatalf("resume: %+v", ut.Play)
 	}
@@ -67,7 +67,7 @@ func TestProgressAndNextUp(t *testing.T) {
 	if done, _ := f.s.SaveProgress(ctx, u, ep1, 58, 60); !done {
 		t.Fatal("58 of 60 seconds should count as watched")
 	}
-	ut, _ = f.s.GetUserTitle(ctx, u, showID)
+	ut, _ = f.s.GetUserTitle(ctx, u, showID, false)
 	if ut.Play.FileID != ep2 || ut.Play.Resume || ut.Play.Label != "Baby Signing Time S1 E2" {
 		t.Fatalf("next up: %+v", ut.Play)
 	}
@@ -79,12 +79,12 @@ func TestProgressAndNextUp(t *testing.T) {
 	if next, _ := f.s.NextFile(ctx, s2); next != f.fileID("S00E01") {
 		t.Fatalf("after last episode: %d", next)
 	}
-	cw, _ := f.s.ContinueWatching(ctx, u, 10)
+	cw, _ := f.s.ContinueWatching(ctx, u, false, 10)
 	if len(cw) != 1 || cw[0].FileID != ep2 {
 		t.Fatalf("continue watching: %+v", cw)
 	}
 	// Another user's progress is separate.
-	if cw, _ := f.s.ContinueWatching(ctx, f.user("other"), 10); len(cw) != 0 {
+	if cw, _ := f.s.ContinueWatching(ctx, f.user("other"), false, 10); len(cw) != 0 {
 		t.Fatalf("leaked progress: %+v", cw)
 	}
 	if _, err := f.s.SaveProgress(ctx, u, 99999, 1, 1); err != ErrNotFound {
@@ -101,7 +101,7 @@ func TestMarkWatchedAndFilters(t *testing.T) {
 	if err := f.s.SetWatched(ctx, u, upID, 0, true); err != nil {
 		t.Fatal(err)
 	}
-	ut, _ := f.s.GetUserTitle(ctx, u, upID)
+	ut, _ := f.s.GetUserTitle(ctx, u, upID, false)
 	if !ut.Watched {
 		t.Fatal("Up should be watched")
 	}
@@ -114,7 +114,7 @@ func TestMarkWatchedAndFilters(t *testing.T) {
 		t.Fatalf("unwatched count %d", n)
 	}
 	f.s.SetWatched(ctx, u, upID, 0, false)
-	if ut, _ := f.s.GetUserTitle(ctx, u, upID); ut.Watched {
+	if ut, _ := f.s.GetUserTitle(ctx, u, upID, false); ut.Watched {
 		t.Fatal("unmark failed")
 	}
 }
@@ -149,11 +149,11 @@ func TestBrowseSearchAndSort(t *testing.T) {
 	check(BrowseQuery{Q: "first signs"}, "Baby Signing Time") // episode name
 	check(BrowseQuery{Q: "100%"})                             // LIKE wildcards are escaped
 	check(BrowseQuery{Sort: "rating"}, "Heat", "Baby Signing Time", "Up")
-	genres, _ := f.s.Genres(ctx)
+	genres, _ := f.s.Genres(ctx, false)
 	if len(genres) != 3 || genres[0] != "Family" {
 		t.Fatalf("genres %v", genres)
 	}
-	home, err := f.s.HomeScreen(ctx, u)
+	home, err := f.s.HomeScreen(ctx, u, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestBrowseSearchAndSort(t *testing.T) {
 	for _, r := range home.Rows {
 		ids = append(ids, r.ID)
 	}
-	if len(ids) < 4 || ids[0] != "recent" || ids[1] != "movies" || ids[2] != "shows" || ids[3] != "genre:Family" {
+	if len(ids) < 4 || ids[0] != "recent" || ids[1] != "shows" || ids[2] != "movies" || ids[3] != "genre:Family" {
 		t.Fatalf("rows %v", ids)
 	}
 }
@@ -181,7 +181,7 @@ func TestMP4PreferredOverMKV(t *testing.T) {
 	f.db.QueryRow(`SELECT id FROM titles WHERE name = 'Baby Signing Time'`).Scan(&showID)
 	f.db.QueryRow(`SELECT id FROM titles WHERE name = 'Up'`).Scan(&upID)
 
-	ut, _ := f.s.GetUserTitle(ctx, u, showID)
+	ut, _ := f.s.GetUserTitle(ctx, u, showID, false)
 	if ut.Play.FileID != mp4 {
 		t.Fatalf("play target %d, want the MP4 %d", ut.Play.FileID, mp4)
 	}
@@ -192,7 +192,7 @@ func TestMP4PreferredOverMKV(t *testing.T) {
 	if next, _ := f.s.NextFile(ctx, mp4); next != f.fileID("S01E02.mp4") {
 		t.Fatalf("next = %d", next)
 	}
-	up, _ := f.s.GetUserTitle(ctx, u, upID)
+	up, _ := f.s.GetUserTitle(ctx, u, upID, false)
 	if up.Play.FileID != f.fileID("Up (2009).mp4") {
 		t.Fatal("movie should play the MP4")
 	}

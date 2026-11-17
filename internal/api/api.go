@@ -29,6 +29,9 @@ type Deps struct {
 	Auth     *auth.Service
 	Signer   *auth.Signer
 	Remote   RemoteControl
+	// Config is the configuration DriveFlix started with; settings saved
+	// later that only apply after a restart are compared against it.
+	Config config.Config
 	// RecoveredFrom names the backup restored at startup, if the database
 	// was damaged.
 	RecoveredFrom string
@@ -76,6 +79,8 @@ func Router(d Deps) http.Handler {
 			r.Get("/genres", d.genres)
 			r.Get("/titles/{id}", d.userTitle)
 			r.Post("/titles/{id}/watched", d.setWatched)
+			r.Post("/titles/{id}/list", d.setInList)
+			r.Delete("/titles/{id}/list", d.setInList)
 			r.Get("/images/{kind}/{id}", d.serveImage)
 			r.Get("/media/{id}/playback", d.playback)
 			r.Get("/subs/{id}/{track}", d.subtitles)
@@ -100,6 +105,8 @@ func Router(d Deps) http.Handler {
 		r.Get("/auth-log", d.authLog)
 		r.Post("/login-pause/resume", d.resumeLogins)
 		r.Get("/status", d.adminStatus)
+		r.Get("/settings", d.getSettings)
+		r.Patch("/settings", d.updateSettings)
 		r.Get("/logs", d.adminLogs)
 		r.Post("/shutdown", d.shutdown)
 		if d.Remote != nil {
@@ -113,6 +120,7 @@ func Router(d Deps) http.Handler {
 			r.Get("/metadata/search", d.metadataSearch)
 			r.Post("/metadata/refresh", d.refreshMetadata)
 			r.Post("/titles/{id}/match", d.fixMatch)
+			r.Post("/titles/{id}/kids", d.setKidsOverride)
 		}
 	})
 	return r

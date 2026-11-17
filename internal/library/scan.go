@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -34,6 +35,7 @@ type Scanner struct {
 	Paths  config.Paths
 	Movies string // library folder relative to the drive root, e.g. "Media/Movies"
 	Shows  string
+	Videos string // Media/Videos: clips grouped into collections by folder
 	Prober Prober
 	Log    *slog.Logger
 	// Concurrency is the number of ffprobe processes run at once. Kept low
@@ -219,7 +221,10 @@ func (s *Scanner) walk(ctx context.Context) ([]foundFile, error) {
 	for _, lib := range []struct {
 		kind Kind
 		rel  string
-	}{{KindMovie, s.Movies}, {KindShow, s.Shows}} {
+	}{{KindMovie, s.Movies}, {KindShow, s.Shows}, {KindVideo, s.Videos}} {
+		if lib.rel == "" {
+			continue
+		}
 		root, err := s.Paths.Abs(lib.rel)
 		if err != nil {
 			return nil, err
@@ -339,6 +344,8 @@ func (s *Scanner) probeAll(ctx context.Context, files []*foundFile) map[string]p
 type txCache struct {
 	titles  map[string]int64 // library_key -> id
 	seasons map[[2]int64]int64
+	// videoNumber orders videos within a collection by file name.
+	videoNumber map[string]int
 }
 
 func (s *Scanner) apply(ctx context.Context, found []foundFile, gone map[string]existingFile,
@@ -362,7 +369,7 @@ func (s *Scanner) apply(ctx context.Context, found []foundFile, gone map[string]
 		}
 	}
 
-	cache := txCache{titles: map[string]int64{}, seasons: map[[2]int64]int64{}}
+	cache := txCache{titles: map[string]int64{}, seasons: map[[2]int64]int64{}, videoNumber: videoNumbers(found)}
 	for i := range found {
 		f := &found[i]
 		link, err := s.link(ctx, tx, &cache, f, now)
@@ -421,7 +428,7 @@ func (s *Scanner) link(ctx context.Context, tx *sql.Tx, c *txCache, f *foundFile
 			return l, nil
 		}
 		key := path.Join(s.Movies, m.Key)
-		id, err := upsertTitle(ctx, tx, c, KindMovie, key, m.NameInfo, now)
+		id, err := upsertTitle(ctx, tx, c, KindMovie, key, m.NameInfo, "library", false, now)
 		if err != nil {
 			return l, err
 		}
@@ -434,7 +441,7 @@ func (s *Scanner) link(ctx context.Context, tx *sql.Tx, c *txCache, f *foundFile
 			return l, nil
 		}
 		key := path.Join(s.Shows, e.Key)
-		id, err := upsertTitle(ctx, tx, c, KindShow, key, e.Show, now)
+		id, err := upsertTitle(ctx, tx, c, KindShow, key, e.Show, "library", false, now)
 		if err != nil {
 			return l, err
 		}
@@ -460,11 +467,64 @@ func (s *Scanner) link(ctx context.Context, tx *sql.Tx, c *txCache, f *foundFile
 			return l, err
 		}
 		l.episodeID = sql.NullInt64{Int64: epID, Valid: true}
+	case KindVideo:
+		// A collection is stored like a show with one season; each video is
+		// an episode, numbered by file name order.
+		v := ParseVideo(f.inLib)
+		key := path.Join(s.Videos, v.CollectionKey)
+		if v.CollectionKey == "" {
+			key = path.Join(s.Videos, "_other")
+		}
+		id, err := upsertTitle(ctx, tx, c, KindShow, key, NameInfo{Name: v.CollectionName}, "videos", v.Kids, now)
+		if err != nil {
+			return l, err
+		}
+		l.titleID = sql.NullInt64{Int64: id, Valid: true}
+		seasonID, err := upsertSeason(ctx, tx, c, id, 1)
+		if err != nil {
+			return l, err
+		}
+		name, desc := videoSidecar(f.abs)
+		if name == "" {
+			name = v.Title
+		}
+		n := c.videoNumber[f.rel]
+		var epID int64
+		err = tx.QueryRowContext(ctx, `
+			INSERT INTO episodes (season_id, episode_number, episode_end, name, overview)
+			VALUES (?, ?, ?, ?, NULLIF(?, ''))
+			ON CONFLICT (season_id, episode_number) DO UPDATE SET
+				episode_end = excluded.episode_end, name = excluded.name, overview = excluded.overview
+			RETURNING id`, seasonID, n, n, name, desc).Scan(&epID)
+		if err != nil {
+			return l, err
+		}
+		l.episodeID = sql.NullInt64{Int64: epID, Valid: true}
 	}
 	return l, nil
 }
 
-func upsertTitle(ctx context.Context, tx *sql.Tx, c *txCache, kind Kind, key string, ni NameInfo, now string) (int64, error) {
+// videoNumbers numbers the videos of each collection 1, 2, 3... in file
+// name order (yt-dlp names can start with an upload date or index).
+func videoNumbers(found []foundFile) map[string]int {
+	byColl := map[string][]string{}
+	for _, f := range found {
+		if f.kind == KindVideo {
+			k := ParseVideo(f.inLib).CollectionKey
+			byColl[k] = append(byColl[k], f.rel)
+		}
+	}
+	out := map[string]int{}
+	for _, rels := range byColl {
+		sort.Slice(rels, func(i, j int) bool { return strings.ToLower(rels[i]) < strings.ToLower(rels[j]) })
+		for i, r := range rels {
+			out[r] = i + 1
+		}
+	}
+	return out
+}
+
+func upsertTitle(ctx context.Context, tx *sql.Tx, c *txCache, kind Kind, key string, ni NameInfo, section string, kidsFolder bool, now string) (int64, error) {
 	if id, ok := c.titles[key]; ok {
 		return id, nil
 	}
@@ -472,9 +532,10 @@ func upsertTitle(ctx context.Context, tx *sql.Tx, c *txCache, kind Kind, key str
 	// Once TMDB metadata exists (Phase 2), the folder name no longer
 	// overrides the matched name and year.
 	err := tx.QueryRowContext(ctx, `
-		INSERT INTO titles (kind, library_key, tmdb_id, name, sort_name, year, added_at)
-		VALUES (?, ?, NULLIF(?, 0), ?, ?, NULLIF(?, 0), ?)
+		INSERT INTO titles (kind, library_key, tmdb_id, name, sort_name, year, added_at, section, kids_folder)
+		VALUES (?, ?, NULLIF(?, 0), ?, ?, NULLIF(?, 0), ?, ?, ?)
 		ON CONFLICT (library_key) DO UPDATE SET
+			section = excluded.section, kids_folder = excluded.kids_folder,
 			-- A new [tmdbid-N] tag on the folder means "use this one": fetch again.
 			metadata_status = CASE WHEN excluded.tmdb_id IS NOT NULL AND excluded.tmdb_id != COALESCE(titles.tmdb_id, 0)
 				THEN 'pending' ELSE titles.metadata_status END,
@@ -483,7 +544,7 @@ func upsertTitle(ctx context.Context, tx *sql.Tx, c *txCache, kind Kind, key str
 			sort_name = CASE WHEN titles.metadata_fetched_at IS NULL THEN excluded.sort_name ELSE titles.sort_name END,
 			year      = CASE WHEN titles.metadata_fetched_at IS NULL THEN excluded.year ELSE titles.year END
 		RETURNING id`,
-		string(kind), key, ni.TMDBID, ni.Name, SortName(ni.Name), ni.Year, now).Scan(&id)
+		string(kind), key, ni.TMDBID, ni.Name, SortName(ni.Name), ni.Year, now, section, kidsFolder).Scan(&id)
 	if err != nil {
 		return 0, err
 	}

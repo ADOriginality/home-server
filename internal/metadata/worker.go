@@ -58,7 +58,7 @@ func (w *Worker) log() *slog.Logger {
 }
 
 // Enabled reports whether a TMDB key is configured.
-func (w *Worker) Enabled() bool { return w.Client != nil && w.Client.APIKey != "" }
+func (w *Worker) Enabled() bool { return w.Client != nil && w.Client.Key() != "" }
 
 type pendingTitle struct {
 	id     int64
@@ -84,9 +84,9 @@ func (w *Worker) Run(ctx context.Context) (Result, error) {
 	now := time.Now().UTC()
 	rows, err := w.DB.QueryContext(ctx, `
 		SELECT id, kind, name, COALESCE(year, 0), COALESCE(tmdb_id, 0) FROM titles
-		WHERE metadata_status IN ('pending', 'error')
+		WHERE section = 'library' AND (metadata_status IN ('pending', 'error')
 		   OR (metadata_status = 'matched' AND (metadata_fetched_at IS NULL OR metadata_fetched_at < ?))
-		   OR (metadata_status = 'unmatched' AND (metadata_fetched_at IS NULL OR metadata_fetched_at < ?))
+		   OR (metadata_status = 'unmatched' AND (metadata_fetched_at IS NULL OR metadata_fetched_at < ?)))
 		ORDER BY id`,
 		now.Add(-RefreshAfter).Format(time.RFC3339), now.Add(-7*24*time.Hour).Format(time.RFC3339))
 	if err != nil {
@@ -267,11 +267,12 @@ func (w *Worker) update(ctx context.Context, t pendingTitle) (int, error) {
 	_, err = w.DB.ExecContext(ctx, `
 		UPDATE titles SET tmdb_id = ?, name = ?, sort_name = ?, year = NULLIF(?, 0), overview = NULLIF(?, ''),
 			tagline = NULLIF(?, ''), rating = NULLIF(?, 0), genres = ?, cast_json = ?, runtime_min = NULLIF(?, 0),
+			certification = NULLIF(?, ''),
 			poster_path = COALESCE(?, poster_path), backdrop_path = COALESCE(?, backdrop_path),
 			metadata_status = 'matched', metadata_error = NULL, metadata_fetched_at = ?
 		WHERE id = ?`,
 		d.ID, name, sortName(name), d.Year, d.Overview, d.Tagline, d.Rating, string(genres), string(cast),
-		d.RuntimeMin, poster, backdrop, time.Now().UTC().Format(time.RFC3339), t.id)
+		d.RuntimeMin, d.Certification, poster, backdrop, time.Now().UTC().Format(time.RFC3339), t.id)
 	if err != nil {
 		return images, err
 	}
