@@ -64,6 +64,7 @@ export default function TitlePage({ id }: { id: number }) {
         </div>
         <div className="absolute inset-0 bg-gradient-to-t from-(--page-bg) via-(--page-bg)/55 to-black/20" />
         <div className="absolute inset-0 hidden bg-gradient-to-r from-black/85 via-black/40 to-transparent md:block" />
+        <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-(--page-bg) to-transparent" />
         <div className="gutter relative flex min-h-[70svh] items-end pt-28 pb-8 sm:min-h-[78vh] sm:pb-12">
           <div className="flex items-end gap-8">
             {t.poster_url && (
@@ -130,12 +131,23 @@ export default function TitlePage({ id }: { id: number }) {
                 </button>
                 {t.kind === "movie" && t.play && <DownloadButton fileId={t.play.file_id} titleId={t.id} label={t.name} />}
               </div>
-              {user?.role === "admin" && <KidsControl t={t} onDone={() => void load()} onError={setError} />}
-              {user?.role === "admin" && !isVideos && (
-                <div className="mt-4 max-w-md text-sm">
-                  <p className="mb-1 text-zinc-500">Wrong poster or description? Pick the right one:</p>
-                  <FixMatch title={t} onDone={() => void load()} />
-                </div>
+              {user?.role === "admin" && (
+                <details className="group mt-4 max-w-md text-sm">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-zinc-400 hover:text-zinc-200">
+                    <svg viewBox="0 0 24 24" className="size-4 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                      <path d="M9 6l6 6-6 6" />
+                    </svg>
+                    Manage this title
+                    <span className={t.kids_allowed ? "text-green-400" : "text-zinc-500"}>{t.kids_allowed ? "(kids can watch)" : "(hidden from kids)"}</span>
+                  </summary>
+                  <KidsControl t={t} onDone={() => void load()} onError={setError} />
+                  {!isVideos && (
+                    <div className="mt-4">
+                      <p className="mb-1 text-zinc-500">Wrong poster or description? Pick the right one:</p>
+                      <FixMatch title={t} onDone={() => void load()} />
+                    </div>
+                  )}
+                </details>
               )}
               {t.cast && t.cast.length > 0 && (
                 <p className="mt-4 text-sm text-zinc-400">

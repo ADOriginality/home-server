@@ -378,3 +378,19 @@ Checks:
       and Media\Videos\History\Rome\001 - Founding.mp4, scan: the Videos
       page shows Science and History buttons and headings. Kids\Math\...
       shows a Math button for the kids account.
+
+## Resume, data saver, posters (Nov 17)
+
+- [ ] Watch a movie for a few minutes on the phone, go back, open it again:
+      it picks up where you left off, with a "Start over" button at the top.
+      Same on the PC.
+- [ ] Videos named "Day 1 ... Day 30" list in number order (rescan first).
+- [ ] Admin, Settings, Data saver: copies are being made ("x ready, y to
+      go"). Let it run; the PC should stay responsive while it works.
+- [ ] Away from home (phone on mobile data): the player shows a "Data
+      saver" badge. The gear menu switches between Auto, Full quality and
+      Data saver without losing your place.
+- [ ] Download on a phone offers "Smaller (data saver)" or "Full quality".
+- [ ] Movies and shows show their posters; video collections stay wide.
+      Recently Added is gone from Home.
+- [ ] On a phone the sections are in a tab bar along the bottom.

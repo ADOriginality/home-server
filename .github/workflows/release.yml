@@ -47,6 +47,11 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v5
+        with:
+          # Full history and tags so release notes can list every change
+          # since the previous build.
+          fetch-depth: 0
+          fetch-tags: true
 
       - uses: actions/setup-go@v6
         with:
@@ -216,6 +221,9 @@ jobs:
             echo
             echo "Download DriveFlix-drive.zip and unzip it to the root of the drive."
             echo "To update an existing drive, replace only DriveFlix.exe."
+            echo
+            bash scripts/release-notes.sh "${{ github.sha }}"
+            echo "## Build details"
             echo
             echo "Commit: ${{ github.sha }}"
             echo "Bundled: $FFMPEG_VERSION"

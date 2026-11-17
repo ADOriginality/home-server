@@ -11,13 +11,23 @@ import {
 import { useUser } from "../userContext";
 
 const select =
-  "min-h-11 rounded-md border border-white/20 bg-black/60 px-3 text-sm text-zinc-100 hover:border-white/40";
+  "min-h-11 min-w-0 flex-1 rounded-md border border-white/20 bg-black/60 px-3 text-sm text-zinc-100 hover:border-white/40 sm:flex-none";
 
-function Grid({ titles }: { titles: Title[] }) {
+/** Posters for movies and shows, wide tiles for videos. */
+function Grid({ titles, wide = false }: { titles: Title[]; wide?: boolean }) {
+  if (wide) {
+    return (
+      <div className="grid grid-cols-2 gap-x-[var(--tile-gap)] gap-y-5 sm:grid-cols-3 lg:grid-cols-4 min-[1400px]:grid-cols-5 min-[1900px]:grid-cols-6">
+        {titles.map((t) => (
+          <TitleCard key={t.id} title={t} shape="wide" />
+        ))}
+      </div>
+    );
+  }
   return (
-    <div className="grid grid-cols-2 gap-x-[var(--tile-gap)] gap-y-5 sm:grid-cols-3 lg:grid-cols-4 min-[1400px]:grid-cols-5 min-[1900px]:grid-cols-6">
+    <div className="kids-grid grid grid-cols-3 gap-x-[var(--tile-gap)] gap-y-4 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 min-[1400px]:grid-cols-7 min-[1900px]:grid-cols-8">
       {titles.map((t) => (
-        <TitleCard key={t.id} title={t} />
+        <TitleCard key={t.id} title={t} shape="poster" />
       ))}
     </div>
   );
@@ -93,8 +103,8 @@ export function BrowsePage({ kind }: { kind: "movie" | "show" | "video" }) {
 
   return (
     <div className="gutter pt-20 pb-16 sm:pt-24">
-      <div className="mb-6 flex flex-wrap items-center gap-3">
-        <h1 className="mr-auto text-2xl font-bold sm:text-3xl">
+      <div className="mb-6 flex flex-wrap items-center gap-2 sm:gap-3">
+        <h1 className="w-full text-2xl font-bold sm:mr-auto sm:w-auto sm:text-3xl">
           {headings[kind]}
         </h1>
         {kind !== "video" && (
@@ -118,7 +128,7 @@ export function BrowsePage({ kind }: { kind: "movie" | "show" | "video" }) {
               onChange={(e) => setWatched(e.target.value)}
               className={select}
             >
-              <option value="">Watched and unwatched</option>
+              <option value="">All</option>
               <option value="unwatched">Unwatched</option>
               <option value="watched">Watched</option>
             </select>
@@ -159,7 +169,7 @@ export function BrowsePage({ kind }: { kind: "movie" | "show" | "video" }) {
         (grouped ? (
           <ByCategory titles={titles} categories={genres} onPick={setGenre} />
         ) : (
-          <Grid titles={titles} />
+          <Grid titles={titles} wide={kind === "video"} />
         ))}
       {titles && titles.length < total && (
         <div className="mt-6 text-center">
@@ -357,14 +367,14 @@ function ByCategory({
                 {c}
               </button>
             </h2>
-            <Grid titles={list} />
+            <Grid titles={list} wide />
           </section>
         );
       })}
       {other.length > 0 && (
         <section>
           <h2 className="mb-3 text-lg font-bold sm:text-xl">More videos</h2>
-          <Grid titles={other} />
+          <Grid titles={other} wide />
         </section>
       )}
     </div>

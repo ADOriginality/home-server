@@ -38,8 +38,54 @@ export function WideArt({ src, id, name, className = "", eager = false }: { src?
   );
 }
 
-/** Landscape title tile, like Netflix's rows. */
-export function TitleCard({ title }: { title: Title }) {
+export type CardShape = "poster" | "wide";
+
+/** The natural card shape: posters for movies and shows, wide for videos. */
+export const shapeFor = (t: Pick<Title, "section">): CardShape => (t.section === "videos" ? "wide" : "poster");
+
+/** A title tile: the movie or show poster, or a wide picture for videos. */
+export function TitleCard({ title, shape = shapeFor(title) }: { title: Title; shape?: CardShape }) {
+  return shape === "poster" ? <PosterCard title={title} /> : <WideCard title={title} />;
+}
+
+/**
+ * Portrait card with the official poster. Without one (no TMDB match yet)
+ * a poster is drawn from a picture of the video with the name on it.
+ */
+function PosterCard({ title }: { title: Title }) {
+  const [failed, setFailed] = useState(false);
+  const poster = !failed ? title.poster_url : undefined;
+  const fallback = wideArt(title);
+  const h = placeholderHue(title.id);
+  return (
+    <Link to={`/title/${title.id}`} className="group block focus-visible:outline-none" aria-label={title.name}>
+      <div className="relative aspect-[2/3] overflow-hidden rounded-md bg-zinc-900 shadow-lg shadow-black/40 ring-1 ring-white/5 motion-safe:transition-transform motion-safe:duration-200 group-focus-visible:ring-2 group-focus-visible:ring-white motion-safe:group-hover:scale-[1.04]">
+        {poster ? (
+          <img src={poster} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} className="size-full object-cover" />
+        ) : (
+          <div
+            className="flex size-full flex-col justify-end"
+            style={{ background: `linear-gradient(160deg, hsl(${h} 45% 30%), hsl(${(h + 40) % 360} 50% 10%))` }}
+          >
+            {fallback && <img src={fallback} alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" />}
+            <div className="relative bg-gradient-to-t from-black via-black/70 to-transparent px-2.5 pt-16 pb-3">
+              <div className="line-clamp-3 text-base leading-tight font-black tracking-tight text-white drop-shadow sm:text-lg">{title.name}</div>
+              {title.year ? <div className="mt-0.5 text-xs text-zinc-300">{title.year}</div> : null}
+            </div>
+          </div>
+        )}
+        {title.kind === "show" && title.section !== "videos" && title.episodes > 0 && (
+          <span className="absolute top-1.5 right-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[0.7rem] font-semibold text-zinc-100">
+            {title.episodes} ep
+          </span>
+        )}
+      </div>
+    </Link>
+  );
+}
+
+/** Landscape tile for video collections. */
+function WideCard({ title }: { title: Title }) {
   const art = wideArt(title);
   return (
     <Link to={`/title/${title.id}`} className="group block focus-visible:outline-none" aria-label={title.name}>
@@ -52,7 +98,6 @@ export function TitleCard({ title }: { title: Title }) {
         )}
       </div>
       <div className="mt-1.5 flex gap-2 truncate px-0.5 text-xs text-zinc-400">
-        {title.year ? <span>{title.year}</span> : null}
         {title.kind === "show" ? (
           <span>
             {title.episodes} {title.section === "videos" ? "video" : "episode"}
@@ -66,7 +111,8 @@ export function TitleCard({ title }: { title: Title }) {
 }
 
 export function ContinueCard({ item }: { item: ContinueItem }) {
-  const art = item.file_thumb_url ?? wideArt(item);
+  // Official artwork for movies; the episode's own picture for shows.
+  const art = item.kind === "movie" ? (item.backdrop_url ?? item.file_thumb_url) : (item.file_thumb_url ?? wideArt(item));
   return (
     <Link to={`/watch/${item.file_id}`} className="group block focus-visible:outline-none" aria-label={`Continue ${item.label}`}>
       <div className="relative aspect-video overflow-hidden rounded-md bg-zinc-900 shadow-lg shadow-black/40 motion-safe:transition-transform motion-safe:duration-200 group-focus-visible:ring-2 group-focus-visible:ring-white motion-safe:group-hover:scale-[1.04]">
@@ -136,13 +182,12 @@ function Chevron({ dir }: { dir: "left" | "right" }) {
   );
 }
 
-export function TileSkeletons({ count = 6 }: { count?: number }) {
+export function TileSkeletons({ count = 8 }: { count?: number }) {
   return (
     <>
       {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="tile">
-          <div className="aspect-video animate-pulse rounded-md bg-zinc-800/80" />
-          <div className="mt-2 h-3 w-1/2 animate-pulse rounded bg-zinc-800/80" />
+        <div key={i} className="tile-poster">
+          <div className="aspect-[2/3] animate-pulse rounded-md bg-zinc-800/80" />
         </div>
       ))}
     </>

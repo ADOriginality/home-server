@@ -47,6 +47,14 @@ Media\Videos\Kids, and titles you set to "Always allow for kids". Anything
 without a rating stays hidden. The server enforces this, so a copied link
 does not get around it.
 
+Data saver
+----------
+DriveFlix makes a smaller 480p copy of each video in the background (about
+450 MB an hour instead of 1.5 GB or more) and keeps them in data\saver.
+Away from home it plays those automatically to save mobile data; the gear
+button in the player switches quality. Turn this off or delete the copies
+in Admin, Settings.
+
 Updating
 --------
 Replace DriveFlix.exe with the new one. Your data, config and Media folders

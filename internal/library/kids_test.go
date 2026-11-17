@@ -104,8 +104,8 @@ func TestKidsSeeOnlyKidSafeTitles(t *testing.T) {
 			}
 		}
 	}
-	if home.Rows[0].ID != "videos" {
-		t.Fatalf("kids home should start with Videos, got %s", home.Rows[0].ID)
+	if home.Rows[0].ID != "videos:Ms Rachel" || home.Rows[0].Title != "Ms Rachel" {
+		t.Fatalf("kids home should start with video categories, got %s", home.Rows[0].ID)
 	}
 }
 
