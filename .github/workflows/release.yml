@@ -203,11 +203,9 @@ jobs:
           if (-not (Get-ChildItem (Join-Path $stage 'DriveFlix\data\backups') -Filter 'driveflix-*.db')) { throw "no database backup was made" }
           Write-Host "Drive letter smoke test passed."
 
-      - uses: actions/upload-artifact@v5
-        with:
-          name: DriveFlix-drive
-          path: DriveFlix-drive.zip
-          retention-days: 14
+      # The zip is not kept as a build artifact: every run used to store
+      # one and filled the account's artifact storage. The release below is
+      # the download.
 
       - name: Publish GitHub Release
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
