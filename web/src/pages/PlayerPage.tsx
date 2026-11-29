@@ -61,6 +61,9 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
   const [sleep, setSleep] = useState("off");
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
   const [flash, setFlash] = useState<"" | "back" | "forward">("");
+  const [hover, setHover] = useState<{ x: number; t: number } | null>(null);
+  // How far the video has loaded ahead, for the lighter part of the bar.
+  const [buffered, setBuffered] = useState(0);
   const kids = !!useUser()?.kids;
 
   const video = useRef<FsVideo>(null);
@@ -525,6 +528,14 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
           savePrefs({ volume: e.currentTarget.volume, muted: e.currentTarget.muted });
         }}
         onRateChange={(e) => setSpeed(e.currentTarget.playbackRate)}
+        onProgress={(e) => {
+          const v = e.currentTarget;
+          let end = 0;
+          for (let i = 0; i < v.buffered.length; i++) {
+            if (v.buffered.start(i) <= v.currentTime + 1 && v.buffered.end(i) > end) end = v.buffered.end(i);
+          }
+          setBuffered(end);
+        }}
         onEnded={onEnded}
       >
         {pb.subtitles.map((s) => (
@@ -652,21 +663,43 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
         <div
           className={`bg-gradient-to-t from-black/90 to-transparent p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-5 ${shown ? "pointer-events-auto" : ""}`}
         >
-          <input
-            type="range"
-            aria-label="Seek"
-            aria-valuetext={`${formatTime(time)} of ${formatTime(duration)}`}
-            min={0}
-            max={duration || 0}
-            step={1}
-            value={Math.min(time, duration || 0)}
-            onChange={(e) => {
-              pendingSeek.current = 0;
-              if (video.current) video.current.currentTime = Number(e.target.value);
-              poke();
+          <div
+            className="relative"
+            onPointerMove={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              const f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+              setHover({ x: f * 100, t: f * (duration || 0) });
             }}
-            className="h-11 w-full cursor-pointer accent-red-600"
-          />
+            onPointerLeave={() => setHover(null)}
+          >
+            {hover && duration > 0 && (
+              <span
+                className="glass-strong glass-menu pointer-events-none absolute -top-8 -translate-x-1/2 rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums"
+                style={{ left: `clamp(1.5rem, ${hover.x}%, calc(100% - 1.5rem))` }}
+              >
+                {formatTime(hover.t)}
+              </span>
+            )}
+            <input
+              type="range"
+              aria-label="Seek"
+              aria-valuetext={`${formatTime(time)} of ${formatTime(duration)}`}
+              min={0}
+              max={duration || 0}
+              step={1}
+              value={Math.min(time, duration || 0)}
+              onChange={(e) => {
+                pendingSeek.current = 0;
+                if (video.current) video.current.currentTime = Number(e.target.value);
+                poke();
+              }}
+              className="scrub h-11 w-full cursor-pointer"
+              style={{
+                ["--played" as string]: `${duration ? (Math.min(time, duration) / duration) * 100 : 0}%`,
+                ["--buffered" as string]: `${duration ? Math.min(100, (buffered / duration) * 100) : 0}%`,
+              }}
+            />
+          </div>
           <div className="flex flex-wrap items-center gap-1 sm:gap-2">
             <CtrlButton big={kids} label={playing ? "Pause" : "Play"} onClick={toggle}>
               {playing ? (
@@ -699,7 +732,8 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
                 video.current.volume = Number(e.target.value);
                 video.current.muted = false;
               }}
-              className="hidden h-11 w-24 accent-red-600 sm:block"
+              className="scrub hidden h-11 w-24 sm:block"
+              style={{ ["--played" as string]: `${(muted ? 0 : volume) * 100}%`, ["--buffered" as string]: "0%" }}
             />
             <span className="ml-1 text-sm tabular-nums text-zinc-300">
               {formatTime(time)} / {formatTime(duration)}

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { errorMessage } from "../api";
 import { ContinueCard, PlayIcon, Row, TileSkeletons, TitleCard, WideArt } from "../Cards";
 import { clearProgress, fetchHome, wideArt, type Home, type Title } from "../catalog";
-import { Link } from "../router";
+import { Link, pageReady } from "../router";
 import { useUser } from "../userContext";
 
 export default function HomePage() {
@@ -10,7 +10,13 @@ export default function HomePage() {
   const [error, setError] = useState<string | null>(null);
   const user = useUser();
   useEffect(() => {
-    fetchHome().then(setHome, (e) => setError(errorMessage(e)));
+    fetchHome().then(
+      (h) => {
+        setHome(h);
+        requestAnimationFrame(pageReady);
+      },
+      (e) => setError(errorMessage(e)),
+    );
   }, []);
 
   if (error) return <p className="gutter pt-24 text-red-400">{error}</p>;
@@ -41,13 +47,12 @@ export default function HomePage() {
     );
   }
 
-  // Hero: the server's pick if it has artwork, else the first title with a frame grab.
-  const all = home.rows.flatMap((r) => r.titles ?? []);
-  const hero: Title | undefined = home.hero ?? all.find((t) => wideArt(t)) ?? all[0];
+  const heroes = pickHeroes(home);
+  const hero = heroes[0];
 
   return (
     <div className="pb-16">
-      {hero ? <Hero title={hero} /> : <div className="h-24" />}
+      {hero ? <HeroCarousel titles={heroes} /> : <div className="h-24" />}
       <div className={hero ? "relative z-10 -mt-[12vw] sm:-mt-[8vw] lg:-mt-[6vw]" : ""}>
         {home.rows.map((row) => (
           <Row key={row.id} title={row.title}>
@@ -79,9 +84,79 @@ export default function HomePage() {
   );
 }
 
+/**
+ * The big banner's line up: the server's pick first, then other titles
+ * with a wide picture, a few from each row so it shows a mix.
+ */
+export function pickHeroes(home: Home, max = 5): Title[] {
+  const out: Title[] = [];
+  const add = (t?: Title | null) => {
+    if (t && wideArt(t) && !out.some((x) => x.id === t.id)) out.push(t);
+  };
+  add(home.hero);
+  const rows = home.rows.map((r) => r.titles ?? []).filter((r) => r.length > 0);
+  for (let i = 0; out.length < max && rows.some((r) => r.length > i); i++) {
+    for (const r of rows) {
+      if (out.length < max) add(r[i]);
+    }
+  }
+  if (out.length === 0) {
+    const first = rows[0]?.[0];
+    if (first) out.push(first);
+  }
+  return out;
+}
+
+const HERO_SECONDS = 9;
+
+/** Rotates through a few featured titles; pauses under the pointer or when the tab is hidden. */
+function HeroCarousel({ titles }: { titles: Title[] }) {
+  const [i, setI] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const count = titles.length;
+  useEffect(() => {
+    if (count < 2 || paused) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const id = window.setInterval(() => {
+      if (!document.hidden) setI((n) => (n + 1) % count);
+    }, HERO_SECONDS * 1000);
+    return () => window.clearInterval(id);
+  }, [count, paused, i]);
+  const title = titles[Math.min(i, count - 1)];
+  return (
+    <div
+      className="relative"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+    >
+      <Hero key={title.id} title={title} />
+      {count > 1 && (
+        <div className="gutter absolute right-0 bottom-[17vw] z-10 hidden items-center gap-2 sm:bottom-[13vw] sm:flex lg:bottom-[10vw]">
+          {titles.map((t, n) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setI(n)}
+              aria-label={`Show ${t.name}`}
+              aria-current={n === i}
+              className="group flex h-11 items-center"
+            >
+              <span className={`relative block h-1 overflow-hidden rounded-full bg-white/30 transition-all duration-300 group-hover:bg-white/60 ${n === i ? "w-10" : "w-5"}`}>
+                {n === i && <span key={`${i}-${paused}`} className={`absolute inset-y-0 left-0 bg-white ${paused ? "w-full" : "hero-progress"}`} />}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Hero({ title }: { title: Title }) {
   return (
-    <section className="relative h-[72svh] min-h-[420px] w-full overflow-hidden sm:h-[80vh] sm:max-h-[56.25vw] sm:min-h-[480px]">
+    <section className="hero-in relative h-[72svh] min-h-[420px] w-full overflow-hidden sm:h-[80vh] sm:max-h-[56.25vw] sm:min-h-[480px]">
       <div className="kenburns absolute inset-0">
         <WideArt src={wideArt(title)} id={title.id} name="" eager />
       </div>

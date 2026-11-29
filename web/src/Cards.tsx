@@ -1,7 +1,7 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { placeholderHue, wideArt, type ContinueItem, type Title } from "./catalog";
 import { fraction } from "./player";
-import { Link } from "./router";
+import { Link, markTransitionArt } from "./router";
 
 export function ProgressBar({ value, className = "" }: { value: number; className?: string }) {
   if (value <= 0) return null;
@@ -58,10 +58,26 @@ function PosterCard({ title }: { title: Title }) {
   const fallback = wideArt(title);
   const h = placeholderHue(title.id);
   return (
-    <Link to={`/title/${title.id}`} className="group block focus-visible:outline-none" aria-label={title.name}>
-      <div className="shine relative aspect-[2/3] overflow-hidden rounded-xl bg-zinc-900 shadow-[0_14px_30px_-12px_rgb(0_0_0/0.8)] ring-1 ring-white/10 motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:-translate-y-1 group-focus-visible:ring-2 group-focus-visible:ring-white motion-safe:group-hover:scale-[1.04]">
+    <Link
+      to={`/title/${title.id}`}
+      onClick={(e) => markTransitionArt(e.currentTarget.querySelector<HTMLElement>("[data-art]"))}
+      className="group block focus-visible:outline-none"
+      aria-label={title.name}
+    >
+      <div data-art className="shine relative aspect-[2/3] overflow-hidden rounded-xl bg-zinc-900 shadow-[0_14px_30px_-12px_rgb(0_0_0/0.8)] ring-1 ring-white/10 motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:-translate-y-1 group-focus-visible:ring-2 group-focus-visible:ring-white motion-safe:group-hover:scale-[1.04]">
         {poster ? (
-          <img src={poster} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} className="size-full object-cover" />
+          <>
+            <img src={poster} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} className="size-full object-cover" />
+            {/* With a mouse, pointing at a poster shows what it is. */}
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden translate-y-2 bg-gradient-to-t from-black via-black/80 to-transparent px-2.5 pt-12 pb-2.5 opacity-0 transition duration-300 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 [@media(hover:hover)]:block">
+              <div className="line-clamp-2 text-sm leading-tight font-bold text-white">{title.name}</div>
+              <div className="mt-0.5 flex items-center gap-1.5 text-[0.7rem] text-zinc-300">
+                {title.certification && <span className="rounded border border-white/40 px-1 leading-4">{title.certification}</span>}
+                {title.year ? <span>{title.year}</span> : null}
+                {title.genres[0] && <span className="truncate">{title.genres[0]}</span>}
+              </div>
+            </div>
+          </>
         ) : (
           <div
             className="flex size-full flex-col justify-end"
@@ -88,8 +104,13 @@ function PosterCard({ title }: { title: Title }) {
 function WideCard({ title }: { title: Title }) {
   const art = wideArt(title);
   return (
-    <Link to={`/title/${title.id}`} className="group block focus-visible:outline-none" aria-label={title.name}>
-      <div className="shine relative aspect-video overflow-hidden rounded-xl bg-zinc-900 shadow-[0_14px_30px_-12px_rgb(0_0_0/0.8)] ring-1 ring-white/10 motion-safe:transition-transform motion-safe:duration-300 group-hover:z-10 group-focus-visible:ring-2 group-focus-visible:ring-white motion-safe:group-hover:scale-[1.04]">
+    <Link
+      to={`/title/${title.id}`}
+      onClick={(e) => markTransitionArt(e.currentTarget.querySelector<HTMLElement>("[data-art]"))}
+      className="group block focus-visible:outline-none"
+      aria-label={title.name}
+    >
+      <div data-art className="shine relative aspect-video overflow-hidden rounded-xl bg-zinc-900 shadow-[0_14px_30px_-12px_rgb(0_0_0/0.8)] ring-1 ring-white/10 motion-safe:transition-transform motion-safe:duration-300 group-hover:z-10 group-focus-visible:ring-2 group-focus-visible:ring-white motion-safe:group-hover:scale-[1.04]">
         <WideArt src={art} id={title.id} name={title.name} />
         {art && (
           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-2.5 pt-8 pb-2">
@@ -161,9 +182,27 @@ export function Row({ title, children }: { title: string; children: ReactNode })
     const el = scroller.current;
     if (el) el.scrollBy({ left: dir * el.clientWidth * 0.85, behavior: "smooth" });
   };
+  // Rise into place the first time the row scrolls into view.
+  const section = useRef<HTMLElement>(null);
+  const [seen, setSeen] = useState(typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    const el = section.current;
+    if (!el || seen) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setSeen(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: "0px 0px -8% 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [seen]);
   const arrow = "absolute top-1/2 z-20 hidden size-12 -translate-y-1/2 items-center justify-center rounded-full glass-pill text-white opacity-0 motion-safe:transition-opacity group-hover/row:opacity-100 hover:bg-black/70 focus-visible:opacity-100 md:flex";
   return (
-    <section className="group/row relative mb-8 sm:mb-10">
+    <section ref={section} className={`group/row reveal row-lazy relative mb-8 sm:mb-10 ${seen ? "is-in" : ""}`}>
       <h2 className="gutter mb-2 text-lg font-bold tracking-tight text-zinc-100 sm:text-xl lg:text-2xl">{title}</h2>
       <div className="relative">
         {!atStart && (
@@ -202,7 +241,7 @@ export function TileSkeletons({ count = 8 }: { count?: number }) {
     <>
       {Array.from({ length: count }, (_, i) => (
         <div key={i} className="tile-poster">
-          <div className="aspect-[2/3] animate-pulse rounded-md bg-zinc-800/80" />
+          <div className="shimmer aspect-[2/3] rounded-xl" />
         </div>
       ))}
     </>

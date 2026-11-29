@@ -466,3 +466,31 @@ Hosting
       nothing is lost (watch progress and kids choices are still there).
 - [ ] Turn on airplane mode after one visit: DriveFlix still opens to the
       Downloads page, and comes back by itself when the connection returns.
+
+## Several viewers, visuals and motion (Nov 29, second pass)
+
+Several people at once (the part that could not be measured without the
+real drive and internet line)
+- [ ] Three or four devices playing different movies at home at the same
+      time: no stutter, and the drive does not sound like it is working
+      hard (streams now read the drive in 1 MB chunks).
+- [ ] Two phones on mobile data watching at once: both play without long
+      pauses. Streams away from home are sent about 3 times faster than
+      they play (after a 12 second head start), so one viewer cannot use
+      the whole upload.
+- [ ] Away from home, skip to the middle of a movie: it starts within a
+      few seconds.
+
+Look and motion
+- [ ] Chrome, Edge, Safari: tapping a poster grows it into the title
+      page; moving between Home, Shows and Movies cross fades. Firefox
+      simply switches pages (that is expected).
+- [ ] Home banner changes every 9 seconds, stops while the mouse is over
+      it, and the small bars pick a title.
+- [ ] PC: pointing at a poster shows its name, rating and year.
+- [ ] Rows lower on Home rise into place as you scroll to them.
+- [ ] Player seek bar: red for watched, lighter for loaded, and the time
+      shows above the pointer.
+- [ ] "+ My List" shows a short "Added to My List" message.
+- [ ] Phone settings, Reduce Motion on: no intro fly through, no banner
+      rotation, pages switch without animation.

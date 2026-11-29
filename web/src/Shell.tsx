@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { User } from "./auth";
 import Avatar from "./Avatar";
+import { Toasts } from "./toast";
 import { Link, useLocation } from "./router";
 
 export default function Shell({
@@ -122,10 +123,11 @@ export default function Shell({
           </div>
         </nav>
       </header>
-      <main key={path} className="page-in pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-0">
+      <main key={path} className="page-fallback pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-0">
         {children}
       </main>
       <BottomTabs tabs={tabs} activeIndex={activeIndex} kids={kids} />
+      <Toasts />
     </div>
   );
 }

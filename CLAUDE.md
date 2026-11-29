@@ -44,6 +44,11 @@ Full spec: docs/LAUNCH.md. Read it before starting any phase.
 - Data saver copies live in data/saver (internal/library/saver.go); the
   player picks the source (web/src/player.ts pickSource), the server can
   force it away from home (data_saver.remote_only).
+- Streaming (internal/api/streaming.go): 1 MB read ahead from the drive,
+  pacing for viewers away from home, and a 20 second memory of checked
+  stream links that any non GET request clears.
+- Page changes use the View Transitions API when the browser has it
+  (web/src/router.tsx); every animation honors prefers-reduced-motion.
 - A scan never deletes entries under a folder it could not read.
 - The player (web/src/pages/PlayerPage.tsx) is one long lived screen: next
   episode swaps the video inside it. Pure decisions live in player.ts with tests.
