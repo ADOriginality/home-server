@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/adoriginality/home-server/internal/config"
 )
@@ -239,5 +240,123 @@ func TestDataSaverPlaybackAndDownload(t *testing.T) {
 	if atHome(httptest.NewRequest("GET", "/", nil)) {
 		// httptest uses 192.0.2.1, a documentation address, not a home one.
 		t.Fatal("documentation address counted as home")
+	}
+}
+
+func TestScreenTimeHistoryAndDevices(t *testing.T) {
+	h, s, paths := newLibraryAPI(t)
+	dir := filepath.Join(paths.Media, "Videos", "Kids", "Songs")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "One.mp4"), []byte("video"), 0o644)
+	if _, err := s.Scan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var fileID, titleID int64
+	s.DB.QueryRow(`SELECT id, title_id FROM media_files`).Scan(&fileID, &titleID)
+	fid, tid := strconv.FormatInt(fileID, 10), strconv.FormatInt(titleID, 10)
+
+	rec := asAdmin(h, "POST", "/profiles", `{"name":"Kid","kids":true}`)
+	var st struct {
+		Profiles []struct {
+			ID   int64
+			Kids bool
+		}
+	}
+	json.Unmarshal(rec.Body.Bytes(), &st)
+	var kid, dad string
+	for _, p := range st.Profiles {
+		if p.Kids {
+			kid = strconv.FormatInt(p.ID, 10)
+		} else {
+			dad = strconv.FormatInt(p.ID, 10)
+		}
+	}
+	if rec := asAdmin(h, "PATCH", "/profiles/"+kid, `{"daily_minutes":5000}`); rec.Code != 400 {
+		t.Fatalf("silly limit accepted: %d", rec.Code)
+	}
+	if rec := asAdmin(h, "PATCH", "/profiles/"+kid, `{"daily_minutes":1}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"daily_minutes":1`) {
+		t.Fatalf("limit: %d %s", rec.Code, rec.Body)
+	}
+	asAdmin(h, "POST", "/profiles/"+kid+"/select", `{}`)
+	rec = asAdmin(h, "GET", "/media/"+fid+"/playback", "")
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"time_left_s":60`) {
+		t.Fatalf("playback with time left: %d %s", rec.Code, rec.Body)
+	}
+	var pb struct{ URL string }
+	json.Unmarshal(rec.Body.Bytes(), &pb)
+	if rec := asAdmin(h, "PUT", "/progress/"+fid, `{"position_s":10,"duration_s":100}`); rec.Code != 200 {
+		t.Fatalf("progress: %d %s", rec.Code, rec.Body)
+	}
+	// Use up the minute.
+	var kidID int64
+	kidID, _ = strconv.ParseInt(kid, 10, 64)
+	s.DB.Exec(`INSERT INTO screen_time (profile_id, day, seconds) VALUES (?, ?, 61)
+		ON CONFLICT (profile_id, day) DO UPDATE SET seconds = 61`, kidID, time.Now().Local().Format("2006-01-02"))
+	if rec := asAdmin(h, "GET", "/media/"+fid+"/playback", ""); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "time_up") {
+		t.Fatalf("playback after time is up: %d %s", rec.Code, rec.Body)
+	}
+	if rec := send(h, "GET", strings.TrimPrefix(pb.URL, "/api/v1"), local, "", nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("stream after time is up: %d", rec.Code)
+	}
+	if rec := asAdmin(h, "PUT", "/progress/"+fid, `{"position_s":20,"duration_s":100}`); !strings.Contains(rec.Body.String(), `"time_left_s":0`) {
+		t.Fatalf("progress should report no time left: %s", rec.Body)
+	}
+	// Kids cannot look at history, reset the clock or sign devices out.
+	for _, c := range [][2]string{{"GET", "/profiles/" + kid + "/history"}, {"POST", "/profiles/" + kid + "/screen-time/reset"}, {"DELETE", "/auth/devices/abcdefabcdef"}} {
+		if rec := asAdmin(h, c[0], c[1], ""); rec.Code != http.StatusForbidden {
+			t.Errorf("kid %s %s: %d", c[0], c[1], rec.Code)
+		}
+	}
+	asAdmin(h, "POST", "/profiles/"+dad+"/select", `{"password":"`+adminPW+`"}`)
+	rec = asAdmin(h, "GET", "/profiles/"+kid+"/history", "")
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"label":"Songs: One"`) || !strings.Contains(rec.Body.String(), `"today_minutes":1`) {
+		t.Fatalf("history: %d %s", rec.Code, rec.Body)
+	}
+	if rec := asAdmin(h, "POST", "/profiles/"+kid+"/screen-time/reset", ""); rec.Code != 200 {
+		t.Fatalf("reset: %d", rec.Code)
+	}
+	asAdmin(h, "POST", "/profiles/"+kid+"/select", `{}`)
+	if rec := asAdmin(h, "GET", "/media/"+fid+"/playback", ""); rec.Code != 200 {
+		t.Fatalf("playback after reset: %d", rec.Code)
+	}
+	// Remove from Continue Watching.
+	if rec := asAdmin(h, "GET", "/home", ""); !strings.Contains(rec.Body.String(), `"id":"continue"`) {
+		t.Fatalf("no continue row: %s", rec.Body)
+	}
+	if rec := asAdmin(h, "DELETE", "/progress/title/"+tid, ""); rec.Code != 204 {
+		t.Fatalf("clear: %d", rec.Code)
+	}
+	if rec := asAdmin(h, "GET", "/home", ""); strings.Contains(rec.Body.String(), `"id":"continue"`) {
+		t.Fatal("still in continue watching")
+	}
+	asAdmin(h, "POST", "/profiles/"+dad+"/select", `{"password":"`+adminPW+`"}`)
+
+	// Devices: this one is listed and marked current; a second sign in can
+	// be signed out from here.
+	other := signIn(t, h, "anthony", adminPW)
+	rec = asAdmin(h, "GET", "/auth/devices", "")
+	var dv struct {
+		Devices []struct {
+			ID      string
+			Current bool
+		}
+	}
+	json.Unmarshal(rec.Body.Bytes(), &dv)
+	if len(dv.Devices) != 2 {
+		t.Fatalf("devices: %s", rec.Body)
+	}
+	for _, d := range dv.Devices {
+		if !d.Current {
+			if rec := asAdmin(h, "DELETE", "/auth/devices/"+d.ID, ""); rec.Code != 200 {
+				t.Fatalf("sign out device: %d %s", rec.Code, rec.Body)
+			}
+		}
+	}
+	if rec := send(h, "GET", "/auth/me", local, "", other); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("signed out device still works: %d", rec.Code)
+	}
+	// Admin extras.
+	if rec := asAdmin(h, "POST", "/admin/backup", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"last_backup"`) || !strings.Contains(rec.Body.String(), `"storage"`) {
+		t.Fatalf("backup: %d %s", rec.Code, rec.Body)
 	}
 }

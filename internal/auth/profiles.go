@@ -23,6 +23,8 @@ type Profile struct {
 	Maturity string `json:"maturity"`
 	Color    int    `json:"color"`
 	Locked   bool   `json:"locked"` // has a PIN
+	// DailyMinutes is a kids profile's screen time limit per day; 0 = none.
+	DailyMinutes int `json:"daily_minutes"`
 }
 
 var (
@@ -36,17 +38,18 @@ var (
 	ErrWrongPassword = errors.New("That password is not right.")
 	ErrNotGrownUp    = errors.New("Only a grown up profile can change profiles.")
 	ErrBadMaturity   = errors.New("Choose a maturity level.")
+	ErrBadLimit      = errors.New("A daily limit is 0 (none) to 1440 minutes.")
 )
 
 var rePIN = regexp.MustCompile(`^[0-9]{4}$`)
 
 var maturities = map[string]bool{"little": true, "kids": true, "older": true, "teen": true}
 
-const profileCols = `id, user_id, name, kids, maturity, color, pin_hash IS NOT NULL`
+const profileCols = `id, user_id, name, kids, maturity, color, pin_hash IS NOT NULL, daily_minutes`
 
 func scanProfile(r interface{ Scan(...any) error }) (Profile, error) {
 	var p Profile
-	err := r.Scan(&p.ID, &p.UserID, &p.Name, &p.Kids, &p.Maturity, &p.Color, &p.Locked)
+	err := r.Scan(&p.ID, &p.UserID, &p.Name, &p.Kids, &p.Maturity, &p.Color, &p.Locked, &p.DailyMinutes)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrNotFound
 	}
@@ -139,6 +142,8 @@ type ProfilePatch struct {
 	Maturity *string `json:"maturity"`
 	Color    *int    `json:"color"`
 	PIN      *string `json:"pin"`
+	// DailyMinutes sets a kids profile's daily screen time (0 = no limit).
+	DailyMinutes *int `json:"daily_minutes"`
 }
 
 // UpdateProfile edits one of an account's profiles.
@@ -181,6 +186,14 @@ func (s *Service) UpdateProfile(ctx context.Context, userID, id int64, p Profile
 	}
 	if p.Color != nil {
 		if _, err := s.DB.ExecContext(ctx, `UPDATE profiles SET color = ? WHERE id = ?`, ((*p.Color%8)+8)%8, id); err != nil {
+			return cur, err
+		}
+	}
+	if p.DailyMinutes != nil {
+		if *p.DailyMinutes < 0 || *p.DailyMinutes > 24*60 {
+			return cur, ErrBadLimit
+		}
+		if _, err := s.DB.ExecContext(ctx, `UPDATE profiles SET daily_minutes = ? WHERE id = ?`, *p.DailyMinutes, id); err != nil {
 			return cur, err
 		}
 	}
@@ -287,4 +300,62 @@ func (s *Service) SelectProfile(ctx context.Context, tok string, u User, profile
 func (s *Service) CanManageProfiles(ctx context.Context, tok string) bool {
 	cur, ok := s.SessionProfile(ctx, tok)
 	return !ok || !cur.Kids
+}
+
+// Device is one place an account is signed in.
+type Device struct {
+	ID        string `json:"id"` // short, safe to show
+	Profile   string `json:"profile,omitempty"`
+	IP        string `json:"ip,omitempty"`
+	UserAgent string `json:"user_agent,omitempty"`
+	CreatedAt string `json:"created_at"`
+	LastSeen  string `json:"last_seen_at"`
+	Current   bool   `json:"current"`
+}
+
+// Devices lists where an account is signed in, most recent first.
+func (s *Service) Devices(ctx context.Context, userID int64, currentTok string) ([]Device, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT s.token_hash, COALESCE(p.name, ''), COALESCE(s.ip, ''), COALESCE(s.user_agent, ''),
+			s.created_at, s.last_seen_at
+		FROM sessions s LEFT JOIN profiles p ON p.id = s.profile_id
+		WHERE s.user_id = ? AND s.expires_at > ? ORDER BY s.last_seen_at DESC`, userID, ts(s.now()))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	cur := hashToken(currentTok)
+	out := []Device{}
+	for rows.Next() {
+		var d Device
+		var h string
+		if err := rows.Scan(&h, &d.Profile, &d.IP, &d.UserAgent, &d.CreatedAt, &d.LastSeen); err != nil {
+			return nil, err
+		}
+		d.ID, d.Current = deviceID(h), h == cur
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// deviceID is a short name for a session that does not reveal its token.
+func deviceID(tokenHash string) string {
+	if len(tokenHash) > 12 {
+		return tokenHash[:12]
+	}
+	return tokenHash
+}
+
+// SignOutDevice ends one of an account's sessions by its device id.
+func (s *Service) SignOutDevice(ctx context.Context, userID int64, id string) error {
+	if len(id) != 12 {
+		return ErrNotFound
+	}
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND substr(token_hash, 1, 12) = ?`, userID, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }

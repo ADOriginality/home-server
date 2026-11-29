@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -140,6 +141,11 @@ type playbackOut struct {
 	// AtHome is true on this PC or the home network, where data does not
 	// matter; away (Tailscale or the internet) the player saves data.
 	AtHome bool `json:"at_home"`
+	// SaverOnly means full quality is turned off away from home.
+	SaverOnly bool `json:"saver_only,omitempty"`
+	// TimeLeftS is a kids profile's remaining screen time today, when it
+	// has a daily limit.
+	TimeLeftS *int `json:"time_left_s,omitempty"`
 	// PictureSubtitles counts DVD style image subtitles that browsers
 	// cannot show (convert them to .srt to use them).
 	PictureSubtitles int `json:"picture_subtitles,omitempty"`
@@ -176,6 +182,9 @@ func (d Deps) playback(w http.ResponseWriter, r *http.Request) {
 	v := CurrentViewer(r.Context())
 	if d.kidsBlocked(r, v, id) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
+		return
+	}
+	if d.timeUp(w, r, v) {
 		return
 	}
 	pf, err := d.Library.GetPlayFile(r.Context(), id)
@@ -216,6 +225,10 @@ func (d Deps) playback(w http.ResponseWriter, r *http.Request) {
 		if out.URL == "" && out.SaverURL != "" {
 			out.Mode = stream.Direct
 		}
+		// The admin can keep full quality off the internet connection.
+		if !out.AtHome && d.Saver != nil && d.Saver.RemoteOnly.Load() {
+			out.URL, out.OriginalMBh, out.SaverOnly = out.SaverURL, out.SaverMBh, true
+		}
 	}
 	if prog, err := d.Library.ProgressFor(r.Context(), v.Profile); err == nil {
 		if p, ok := prog[pf.ID]; ok && !p.Completed && p.PositionS > 30 {
@@ -243,6 +256,10 @@ func (d Deps) playback(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Subtitles = append(out.Subtitles, subtitleOut{ID: "e" + strconv.Itoa(st.Index), Label: label,
 			Language: st.Language, Forced: st.Forced, URL: fmt.Sprintf("/api/v1/subs/%d/e%d.vtt", pf.ID, st.Index)})
+	}
+	if left, limited := d.timeLeft(r, v); limited {
+		n := int(left)
+		out.TimeLeftS = &n
 	}
 	if next, err := d.Library.NextFile(r.Context(), pf.ID); err == nil && next > 0 && !d.kidsBlocked(r, v, next) {
 		if np, err := d.Library.GetPlayFile(r.Context(), next); err == nil {
@@ -296,6 +313,10 @@ func (d Deps) streamFile(w http.ResponseWriter, r *http.Request) {
 	}
 	if d.kidsBlocked(r, v, id) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
+		return
+	}
+	// Out of screen time: the video stops loading too.
+	if d.timeUp(w, r, v) {
 		return
 	}
 	pf, err := d.Library.GetPlayFile(r.Context(), id)
@@ -462,6 +483,7 @@ func (d Deps) saveProgress(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
 		return
 	}
+	_ = d.Library.TrackWatching(r.Context(), v.Profile, time.Now())
 	done, err := d.Library.SaveProgress(r.Context(), v.Profile, id, body.PositionS, body.DurationS)
 	if errors.Is(err, library.ErrNotFound) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
@@ -471,7 +493,11 @@ func (d Deps) saveProgress(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
 		return
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"completed": done})
+	out := map[string]any{"completed": done}
+	if left, limited := d.timeLeft(r, v); limited {
+		out["time_left_s"] = int(left)
+	}
+	WriteJSON(w, http.StatusOK, out)
 }
 
 func (d Deps) setWatched(w http.ResponseWriter, r *http.Request) {
@@ -571,4 +597,18 @@ func (d Deps) myList(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	WriteJSON(w, http.StatusOK, map[string]any{"titles": list})
+}
+
+// clearProgress removes a title from the viewer's Continue Watching.
+func (d Deps) clearProgress(w http.ResponseWriter, r *http.Request) {
+	id, ok := idParam(r, "id")
+	if !ok {
+		WriteError(w, http.StatusBadRequest, "bad_request", "invalid title id")
+		return
+	}
+	if err := d.Library.ClearProgress(r.Context(), CurrentViewer(r.Context()).Profile, id); err != nil {
+		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

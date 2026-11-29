@@ -13,6 +13,8 @@ type Viewer struct {
 	Account  int64  // kids rules for titles belong to the account
 	Kids     bool   // a kids profile
 	Maturity string // for kids profiles: little, kids, older or teen
+	// DailyMinutes is a kids profile's screen time limit (0 = none).
+	DailyMinutes int
 }
 
 // Maturity levels for kids profiles, from youngest up. Each includes the

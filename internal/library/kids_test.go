@@ -369,3 +369,27 @@ func TestKidsMaturityAndAccountRules(t *testing.T) {
 		t.Fatal("bad rule accepted")
 	}
 }
+
+func TestTrackWatchingAddsUpPlayTime(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	u := f.user("kid")
+	t0 := time.Date(2026, 11, 29, 15, 0, 0, 0, time.Local)
+	// Saves every 10 seconds while playing; a long gap is a pause.
+	for _, at := range []int{0, 10, 20, 30, 600, 610} {
+		if err := f.s.TrackWatching(ctx, u.Profile, t0.Add(time.Duration(at)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := f.s.ScreenTimeToday(ctx, u.Profile, t0); got != 40 {
+		t.Fatalf("watched %v seconds, want 40", got)
+	}
+	// Tomorrow starts from zero.
+	if got := f.s.ScreenTimeToday(ctx, u.Profile, t0.Add(24*time.Hour)); got != 0 {
+		t.Fatalf("tomorrow %v", got)
+	}
+	f.s.ResetScreenTime(ctx, u.Profile, t0)
+	if got := f.s.ScreenTimeToday(ctx, u.Profile, t0); got != 0 {
+		t.Fatalf("after reset %v", got)
+	}
+}

@@ -33,6 +33,9 @@ type SaverCopier struct {
 	FFmpeg string // empty turns copies off
 	// Off is checked before each file so the admin can turn copies off.
 	Off atomic.Bool
+	// RemoteOnly makes viewers away from home always get the data saver
+	// copy when one exists (no full quality over the internet).
+	RemoteOnly atomic.Bool
 
 	busy    atomic.Bool
 	wg      sync.WaitGroup
@@ -186,6 +189,18 @@ func (c *SaverCopier) run(parent context.Context) (int, error) {
 	for i, j := range jobs {
 		if ctx.Err() != nil || !c.enabled() {
 			return made, ctx.Err()
+		}
+		// Never compete with someone who is watching: wait until the
+		// drive and processor are free again.
+		for c.S.SomeoneWatching(ctx, time.Now()) {
+			c.mu.Lock()
+			c.done, c.current = i, "waiting while someone is watching"
+			c.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return made, ctx.Err()
+			case <-time.After(30 * time.Second):
+			}
 		}
 		c.mu.Lock()
 		c.done, c.current = i, j.label

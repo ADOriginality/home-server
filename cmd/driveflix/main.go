@@ -193,6 +193,7 @@ func run(args []string, console io.Writer) (stopReason string, err error) {
 	thumbs := &library.Thumbnailer{S: scanner}
 	saver := &library.SaverCopier{S: scanner}
 	saver.Off.Store(!cfg.DataSaver.Copies)
+	saver.RemoteOnly.Store(cfg.DataSaver.RemoteOnly)
 	if _, err := os.Stat(paths.Tool("ffmpeg")); err == nil {
 		thumbs.FFmpeg = paths.Tool("ffmpeg")
 		saver.FFmpeg = paths.Tool("ffmpeg")

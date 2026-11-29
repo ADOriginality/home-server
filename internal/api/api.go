@@ -79,6 +79,12 @@ func Router(d Deps) http.Handler {
 		r.Patch("/profiles/{id}", d.updateProfile)
 		r.Delete("/profiles/{id}", d.deleteProfile)
 		r.Post("/profiles/{id}/select", d.selectProfile)
+		r.Get("/auth/devices", d.listDevices)
+		r.Delete("/auth/devices/{id}", d.signOutDevice)
+		if d.Library != nil {
+			r.Get("/profiles/{id}/history", d.profileHistory)
+			r.Post("/profiles/{id}/screen-time/reset", d.resetScreenTime)
+		}
 		if d.Library != nil {
 			r.Get("/images/{kind}/{id}", d.serveImage)
 		}
@@ -99,6 +105,7 @@ func Router(d Deps) http.Handler {
 			r.Get("/media/{id}/playback", d.playback)
 			r.Get("/subs/{id}/{track}", d.subtitles)
 			r.Put("/progress/{id}", d.saveProgress)
+			r.Delete("/progress/title/{id}", d.clearProgress)
 			r.Get("/media/{id}/download-link", d.downloadLink)
 		}
 	})
@@ -122,6 +129,7 @@ func Router(d Deps) http.Handler {
 		r.Get("/settings", d.getSettings)
 		r.Patch("/settings", d.updateSettings)
 		r.Post("/saver/delete", d.deleteSaverCopies)
+		r.Post("/backup", d.backupNow)
 		r.Get("/logs", d.adminLogs)
 		r.Post("/shutdown", d.shutdown)
 		if d.Remote != nil {
