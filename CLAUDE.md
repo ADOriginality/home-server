@@ -30,6 +30,7 @@ Full spec: docs/LAUNCH.md. Read it before starting any phase.
 /internal/stream    direct play, HLS sessions, encoder detection
 /internal/download  downloads, mobile copies
 /internal/remote    tsnet
+/internal/update    self update from GitHub releases
 /internal/api       HTTP handlers, /api/v1
 /web                frontend (web/embed.go embeds web/dist)
 /dist/drive         assembled drive folder for release
@@ -50,6 +51,13 @@ Full spec: docs/LAUNCH.md. Read it before starting any phase.
 - Page changes use the View Transitions API when the browser has it
   (web/src/router.tsx); every animation honors prefers-reduced-motion.
 - A scan never deletes entries under a folder it could not read.
+- Updates (internal/update, cmd/driveflix/update.go): the admin presses
+  Update now; the EXE downloads DriveFlix.exe from the latest GitHub release,
+  checks its SHA-256, swaps it in (old one kept as .old), and the old process
+  starts the new one and puts the old one back if it does not answer. Never
+  installs by itself. Needs a public repository.
+- Pages remember their last answer in memory (web/src/cache.ts) so going back
+  is instant; forgetAll() runs on sign in, sign out and profile change.
 - The player (web/src/pages/PlayerPage.tsx) is one long lived screen: next
   episode swaps the video inside it. Pure decisions live in player.ts with tests.
 

@@ -30,7 +30,7 @@ export default function DownloadsPage() {
   }
 
   return (
-    <div className="gutter flex flex-col items-center gap-6 pt-20 pb-16 sm:pt-24">
+    <div className="gutter flex flex-col items-center gap-6 page-top pb-16">
       <h1 className="w-full max-w-3xl text-2xl font-bold sm:text-3xl">Downloads</h1>
       {canSaveInApp() && (
         <Card title="Saved on this device">

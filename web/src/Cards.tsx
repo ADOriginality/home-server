@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { markPictureSeen, pictureSeen } from "./cache";
 import { placeholderHue, wideArt, type ContinueItem, type Title } from "./catalog";
 import { fraction } from "./player";
 import { Link, markTransitionArt } from "./router";
@@ -12,20 +13,44 @@ export function ProgressBar({ value, className = "" }: { value: number; classNam
   );
 }
 
+/**
+ * A picture that fades in the first time it loads. One that has been shown
+ * before (so the phone already has it) appears at once, with no fade and
+ * no empty box, which is what makes going back to a page feel instant.
+ */
+export function Picture({ src, className = "", eager = false, onError }: { src: string; className?: string; eager?: boolean; onError?: () => void }) {
+  const known = pictureSeen(src);
+  const [shown, setShown] = useState(known);
+  const ref = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    // Already in the browser's memory: skip the fade.
+    if (ref.current?.complete && ref.current.naturalWidth > 0) {
+      markPictureSeen(src);
+      setShown(true);
+    }
+  }, [src]);
+  return (
+    <img
+      ref={ref}
+      src={src}
+      alt=""
+      loading={eager || known ? "eager" : "lazy"}
+      decoding={known ? "sync" : "async"}
+      onLoad={() => {
+        markPictureSeen(src);
+        setShown(true);
+      }}
+      onError={onError}
+      className={`${className} ${known ? "" : `picture ${shown ? "is-shown" : ""}`}`}
+    />
+  );
+}
+
 /** A 16:9 picture: TMDB backdrop, frame grab, or a colored placeholder. */
 export function WideArt({ src, id, name, className = "", eager = false }: { src?: string; id: number; name: string; className?: string; eager?: boolean }) {
   const [failed, setFailed] = useState(false);
   if (src && !failed) {
-    return (
-      <img
-        src={src}
-        alt=""
-        loading={eager ? "eager" : "lazy"}
-        decoding="async"
-        onError={() => setFailed(true)}
-        className={`size-full object-cover ${className}`}
-      />
-    );
+    return <Picture src={src} eager={eager} onError={() => setFailed(true)} className={`size-full object-cover ${className}`} />;
   }
   const h = placeholderHue(id);
   return (
@@ -67,7 +92,7 @@ function PosterCard({ title }: { title: Title }) {
       <div data-art className="shine relative aspect-[2/3] overflow-hidden rounded-xl bg-zinc-900 shadow-[0_14px_30px_-12px_rgb(0_0_0/0.8)] ring-1 ring-white/10 motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:-translate-y-1 group-focus-visible:ring-2 group-focus-visible:ring-white motion-safe:group-hover:scale-[1.04]">
         {poster ? (
           <>
-            <img src={poster} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} className="size-full object-cover" />
+            <Picture src={poster} onError={() => setFailed(true)} className="size-full object-cover" />
             {/* With a mouse, pointing at a poster shows what it is. */}
             <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden translate-y-2 bg-gradient-to-t from-black via-black/80 to-transparent px-2.5 pt-12 pb-2.5 opacity-0 transition duration-300 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 [@media(hover:hover)]:block">
               <div className="line-clamp-2 text-sm leading-tight font-bold text-white">{title.name}</div>
@@ -83,7 +108,7 @@ function PosterCard({ title }: { title: Title }) {
             className="flex size-full flex-col justify-end"
             style={{ background: `linear-gradient(160deg, hsl(${h} 45% 30%), hsl(${(h + 40) % 360} 50% 10%))` }}
           >
-            {fallback && <img src={fallback} alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" />}
+            {fallback && <Picture src={fallback} className="absolute inset-0 size-full object-cover" />}
             <div className="relative bg-gradient-to-t from-black via-black/70 to-transparent px-2.5 pt-16 pb-3">
               <div className="line-clamp-3 text-base leading-tight font-black tracking-tight text-white drop-shadow sm:text-lg">{title.name}</div>
               {title.year ? <div className="mt-0.5 text-xs text-zinc-300">{title.year}</div> : null}

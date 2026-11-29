@@ -21,6 +21,17 @@ type Config struct {
 	DataSaver DataSaverConfig `yaml:"data_saver"`
 	Remote    RemoteConfig    `yaml:"remote"`
 	Log       LogConfig       `yaml:"log"`
+	Update    UpdateConfig    `yaml:"update"`
+}
+
+type UpdateConfig struct {
+	// AutoCheck looks for a new version once a day. Installing is always
+	// a button in Admin.
+	AutoCheck bool `yaml:"auto_check"`
+	// Repo is the GitHub repository releases come from ("owner/name").
+	Repo string `yaml:"repo"`
+	// APIURL overrides the GitHub API address (for testing).
+	APIURL string `yaml:"api_url,omitempty"`
 }
 
 type ServerConfig struct {
@@ -74,6 +85,7 @@ func Default() Config {
 		Library:   LibraryConfig{Movies: "Media/Movies", Shows: "Media/Shows", Videos: "Media/Videos", RescanMinutes: 30},
 		Remote:    RemoteConfig{Enabled: false, Hostname: "driveflix"},
 		DataSaver: DataSaverConfig{Copies: true},
+		Update:    UpdateConfig{AutoCheck: true, Repo: "ADOriginality/home-server"},
 		Log:       LogConfig{Level: "info"},
 	}
 }

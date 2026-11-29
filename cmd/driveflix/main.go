@@ -31,6 +31,7 @@ import (
 	"github.com/adoriginality/home-server/internal/metadata"
 	"github.com/adoriginality/home-server/internal/remote"
 	"github.com/adoriginality/home-server/internal/server"
+	"github.com/adoriginality/home-server/internal/update"
 	"github.com/adoriginality/home-server/web"
 )
 
@@ -80,6 +81,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, "DriveFlix could not start:", err)
 		showMessage("DriveFlix could not start", err.Error(), true)
 		os.Exit(1)
+	}
+	if reason == "update" {
+		finishUpdate()
+		return
 	}
 	if reason == "unplug" {
 		showMessage("DriveFlix", "DriveFlix has stopped and saved everything. It is now safe to unplug the drive.", false)
@@ -239,6 +244,21 @@ func run(args []string, console io.Writer) (stopReason string, err error) {
 		log.Info("first run: open DriveFlix in a browser on this computer to create the admin account")
 	}
 
+	// Self update: look for new releases; install only when the admin asks.
+	exe := update.ExePath()
+	updater := &update.Manager{Version: version, Exe: exe, Repo: cfg.Update.Repo, APIBase: cfg.Update.APIURL,
+		Log: func(msg string, args ...any) { log.Warn(msg, args...) }}
+	update.CleanUp(exe)
+	if note := readRollbackNote(paths.Data); note != "" {
+		log.Warn(note)
+		updater.NoteRollback(note)
+	}
+	updateHandoff.exe, updateHandoff.args, updateHandoff.port = exe, args, cfg.Server.Port
+	updateHandoff.dataDir, updateHandoff.previous = paths.Data, version
+	if cfg.Update.AutoCheck && updater.Status().Supported {
+		go runUpdateChecks(appCtx, updater)
+	}
+
 	rc := &remoteCtl{ctx: appCtx, paths: paths, cfg: cfg.Remote, log: log}
 	defer rc.stop()
 
@@ -246,7 +266,7 @@ func run(args []string, console io.Writer) (stopReason string, err error) {
 		Log: log,
 		API: api.Deps{
 			Version: version, Started: started, DB: database, Paths: paths,
-			Library: scanner, Metadata: meta, AppCtx: appCtx, Saver: saver, Log: log,
+			Library: scanner, Metadata: meta, AppCtx: appCtx, Saver: saver, Log: log, Update: updater,
 			Auth: authSvc, Signer: auth.NewSigner(mediaKey), Remote: rc,
 			RecoveredFrom: recoveredFrom,
 			Config:        cfg,
@@ -299,6 +319,9 @@ func run(args []string, console io.Writer) (stopReason string, err error) {
 		log.Info("shutting down", "signal", sig.String())
 	case stopReason = <-stopRequests:
 		log.Info("shutting down", "requested", stopReason)
+		if stopReason == "update" {
+			updateHandoff.want = updater.Status().Latest
+		}
 	case err := <-errCh:
 		if !errors.Is(err, http.ErrServerClosed) {
 			return "", err

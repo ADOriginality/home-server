@@ -19,6 +19,7 @@ import (
 	"github.com/adoriginality/home-server/internal/db"
 	"github.com/adoriginality/home-server/internal/library"
 	"github.com/adoriginality/home-server/internal/metadata"
+	"github.com/adoriginality/home-server/internal/update"
 )
 
 // Deps are shared by every handler.
@@ -31,6 +32,7 @@ type Deps struct {
 	Metadata *metadata.Worker
 	Saver    *library.SaverCopier // data saver copies; may be nil
 	Log      *slog.Logger         // may be nil
+	Update   *update.Manager      // self update; may be nil
 	// streams remembers checked stream links for a few seconds (set by Router).
 	streams *streamCache
 	Auth    *auth.Service
@@ -145,6 +147,9 @@ func Router(d Deps) http.Handler {
 		r.Patch("/settings", d.updateSettings)
 		r.Post("/saver/delete", d.deleteSaverCopies)
 		r.Post("/backup", d.backupNow)
+		r.Get("/update", d.updateStatus)
+		r.Post("/update/check", d.updateCheck)
+		r.Post("/update/install", d.updateInstall)
 		r.Get("/logs", d.adminLogs)
 		r.Post("/shutdown", d.shutdown)
 		if d.Remote != nil {

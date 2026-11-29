@@ -89,5 +89,18 @@ in Admin, Settings.
 
 Updating
 --------
-Replace DriveFlix.exe with the new one. Your data, config and Media folders
-are never touched by an update.
+Open Admin on the PC (or over Tailscale) and look at Updates. DriveFlix
+checks once a day whether a newer version exists and shows what changed.
+Nothing installs until you press "Update now". It then downloads the new
+DriveFlix.exe, checks it, restarts (about a minute; anyone watching is
+paused) and the page reloads by itself.
+
+If the new version does not start, DriveFlix puts the previous one back by
+itself and tells you in Admin. The previous version is also kept on the
+drive as DriveFlix.exe.old.
+
+By hand: replace DriveFlix.exe with the one from the GitHub release. Your
+data, config and Media folders are never touched by an update.
+
+To stop the daily check, set update: auto_check: false in
+config\driveflix.yaml. The button still works.

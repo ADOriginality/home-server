@@ -178,7 +178,7 @@ function Routes({
     page = <AccountPage me={user} onSignOut={onSignOut} />;
   else if (path === "/about") page = <AboutPage />;
   else if (path === "/downloads") page = <DownloadsPage />;
-  else page = <p className="gutter pt-24 text-zinc-400">Page not found.</p>;
+  else page = <p className="gutter page-top text-zinc-400">Page not found.</p>;
 
   return (
     <Shell user={user} onSignOut={onSignOut} onSwitch={onSwitch}>

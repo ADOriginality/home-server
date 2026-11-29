@@ -27,3 +27,8 @@ func showMessage(title, text string, isError bool) {
 	}
 	windows.MessageBox(0, m, t, flags)
 }
+
+// detach lets a started program outlive this one, with no console window.
+func detach(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x00000008 | 0x00000200} // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+}

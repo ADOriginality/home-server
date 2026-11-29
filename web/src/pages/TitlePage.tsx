@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { errorMessage } from "../api";
 import { PlayIcon, ProgressBar, WideArt } from "../Cards";
-import { fetchTitle, setInList, setKidsOverride, setWatched, wideArt, type Episode, type TitleDetail } from "../catalog";
+import { fetchTitle, titleNow, setInList, setKidsOverride, setWatched, wideArt, type Episode, type TitleDetail } from "../catalog";
 import DownloadButton from "../DownloadButton";
 import FixMatch from "../FixMatch";
 import { toast } from "../toast";
@@ -10,7 +10,8 @@ import { formatTime, fraction } from "../player";
 import { Link, navigate, pageReady } from "../router";
 
 export default function TitlePage({ id }: { id: number }) {
-  const [t, setT] = useState<TitleDetail | null>(null);
+  const [remembered] = useState(() => titleNow(id) ?? null);
+  const [t, setT] = useState<TitleDetail | null>(remembered);
   const [error, setError] = useState<string | null>(null);
   const [season, setSeason] = useState<number | null>(null);
   const user = useUser();
@@ -29,11 +30,12 @@ export default function TitlePage({ id }: { id: number }) {
       (e) => setError(errorMessage(e)),
     );
   useEffect(() => {
+    if (remembered) requestAnimationFrame(pageReady);
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  if (error) return <p className="gutter pt-24 text-red-400">{error}</p>;
+  if (error) return <p className="gutter page-top text-red-400">{error}</p>;
   if (!t) {
     return (
       <div aria-busy="true">
@@ -78,7 +80,7 @@ export default function TitlePage({ id }: { id: number }) {
     : "";
 
   return (
-    <div className="pb-16">
+    <div className={`pb-16 ${remembered ? "no-enter" : ""}`}>
       <section className="relative min-h-[70svh] w-full overflow-hidden sm:min-h-[78vh]">
         <div className={`vt-art-wide absolute inset-0 ${t.poster_url ? "has-poster" : ""}`}>
           <div className="kenburns size-full">
@@ -88,7 +90,7 @@ export default function TitlePage({ id }: { id: number }) {
         <div className="absolute inset-0 bg-gradient-to-t from-(--page-bg) via-(--page-bg)/55 to-black/20" />
         <div className="absolute inset-0 hidden bg-gradient-to-r from-black/85 via-black/40 to-transparent md:block" />
         <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-(--page-bg) to-transparent" />
-        <div className="gutter relative flex min-h-[70svh] items-end pt-28 pb-8 sm:min-h-[78vh] sm:pb-12">
+        <div className="gutter relative flex min-h-[70svh] items-end pt-[calc(7rem+env(safe-area-inset-top))] pb-8 sm:min-h-[78vh] sm:pb-12">
           <div className="flex items-end gap-8">
             {t.poster_url && (
               <img src={t.poster_url} alt="" className="vt-art-poster hidden aspect-[2/3] w-48 shrink-0 rounded-md shadow-2xl ring-1 ring-white/10 lg:block xl:w-56" />
@@ -118,7 +120,7 @@ export default function TitlePage({ id }: { id: number }) {
                 {!isVideos && t.genres.length > 0 && <span>{t.genres.slice(0, 3).join(", ")}</span>}
               </p>
               {t.tagline && <p className="mt-3 text-zinc-400 italic">{t.tagline}</p>}
-              {t.overview && <p className="mt-3 text-sm leading-relaxed text-zinc-100 sm:text-base lg:text-lg">{t.overview}</p>}
+              {t.overview && <Overview text={t.overview} />}
               <div className="mt-5 flex flex-wrap items-center gap-3">
                 {t.play && (
                   <Link
@@ -326,5 +328,21 @@ function KidsControl({ t, onDone, onError }: { t: TitleDetail; onDone: () => voi
         <option value="deny">Always hide from kids</option>
       </select>
     </label>
+  );
+}
+
+/** The description: a few lines on a phone, with the rest one tap away. */
+function Overview({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 260;
+  return (
+    <div className="mt-3">
+      <p className={`text-sm leading-relaxed text-zinc-100 sm:text-base lg:text-lg ${long && !open ? "line-clamp-4 lg:line-clamp-6" : ""}`}>{text}</p>
+      {long && (
+        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="mt-1 min-h-11 font-semibold text-zinc-300 underline-offset-4 hover:underline">
+          {open ? "Show less" : "Read more"}
+        </button>
+      )}
+    </div>
   );
 }
