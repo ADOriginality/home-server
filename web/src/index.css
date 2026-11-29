@@ -716,3 +716,8 @@ body {
     flex: none;
   }
 }
+
+html.player-open,
+html.player-open body {
+  background: #000;
+}
