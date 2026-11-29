@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectCaps, formatTime, fraction, keyAction, loadPrefs, pickSource, pickSubtitle, savePrefs, shouldSave, showNextCard } from "./player";
+import { clampSeek, onEndedAction, tapZone, detectCaps, formatTime, fraction, keyAction, loadPrefs, pickSource, pickSubtitle, savePrefs, shouldSave, showNextCard } from "./player";
 import { matchPath } from "./router";
 
 describe("player helpers", () => {
@@ -67,14 +67,14 @@ describe("player preferences", () => {
 
   it("remembers volume and subtitles, ignoring junk", () => {
     const store = memory();
-    expect(loadPrefs(store)).toEqual({ volume: 1, muted: false, subtitles: "off", quality: "auto" });
+    expect(loadPrefs(store)).toEqual({ volume: 1, muted: false, subtitles: "off", quality: "auto", autoplay: true });
     savePrefs({ volume: 0.4 }, store);
     savePrefs({ subtitles: "en" }, store);
-    expect(loadPrefs(store)).toEqual({ volume: 0.4, muted: false, subtitles: "en", quality: "auto" });
+    expect(loadPrefs(store)).toEqual({ volume: 0.4, muted: false, subtitles: "en", quality: "auto", autoplay: true });
     store.setItem("driveflix.player", "{not json");
     expect(loadPrefs(store).volume).toBe(1);
     store.setItem("driveflix.player", JSON.stringify({ volume: 7, muted: "yes" }));
-    expect(loadPrefs(store)).toEqual({ volume: 1, muted: false, subtitles: "off", quality: "auto" });
+    expect(loadPrefs(store)).toEqual({ volume: 1, muted: false, subtitles: "off", quality: "auto", autoplay: true });
   });
 
   it("works when storage throws", () => {
@@ -117,5 +117,29 @@ describe("data saver", () => {
     expect(pickSource(both, "saver").url).toBe("/small");
     expect(pickSource({ url: "/full", at_home: false }, "saver")).toEqual({ url: "/full", saver: false });
     expect(pickSource({ saver_url: "/small", at_home: true }, "original")).toEqual({ url: "/small", saver: true });
+  });
+});
+
+describe("player behavior helpers", () => {
+  it("leaves browser shortcuts alone", () => {
+    expect(keyAction("f")).toBe("fullscreen");
+    expect(keyAction("f", { ctrlKey: true })).toBeNull();
+    expect(keyAction("l", { metaKey: true })).toBeNull();
+  });
+  it("decides what happens when a video ends", () => {
+    const base = { hasNext: true, autoplay: true, autoCount: 0, sleepAtEnd: false };
+    expect(onEndedAction(base)).toBe("next");
+    expect(onEndedAction({ ...base, autoCount: 3 })).toBe("ask");
+    expect(onEndedAction({ ...base, autoplay: false })).toBe("stop");
+    expect(onEndedAction({ ...base, sleepAtEnd: true })).toBe("stop");
+    expect(onEndedAction({ ...base, hasNext: false })).toBe("stop");
+  });
+  it("keeps resume inside the video and maps double taps", () => {
+    expect(clampSeek(500, 100)).toBe(97);
+    expect(clampSeek(40, 100)).toBe(40);
+    expect(clampSeek(40, 0)).toBe(40);
+    expect(tapZone(10, 300)).toBe("back");
+    expect(tapZone(290, 300)).toBe("forward");
+    expect(tapZone(150, 300)).toBe("middle");
   });
 });

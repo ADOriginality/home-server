@@ -8,7 +8,7 @@ import DownloadsPage from "./pages/DownloadsPage";
 import { AboutPage, AccountPage, AdminPage } from "./pages/MiscPages";
 import PlayerPage from "./pages/PlayerPage";
 import TitlePage from "./pages/TitlePage";
-import { matchPath, useLocation } from "./router";
+import { matchPath, navigate, useLocation } from "./router";
 import { listSaved } from "./offline";
 import Intro, { markIntroPlayed, shouldPlayIntro } from "./Intro";
 import WhoIsWatching from "./WhoIsWatching";
@@ -29,32 +29,46 @@ export default function App() {
   }, []);
   const signedIn = useCallback(() => {
     setIntro(true);
-    refresh();
+    void refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const refresh = useCallback(() => {
-    fetchStatus()
-      .then((s) => {
-        setStatus(s);
-        setError(null);
-      })
-      .catch((e: unknown) =>
-        setError(e instanceof Error ? e.message : String(e)),
-      );
-  }, []);
+  const refresh = useCallback(
+    () =>
+      fetchStatus()
+        .then((s) => {
+          setStatus(s);
+          setError(null);
+        })
+        .catch((e: unknown) =>
+          setError(e instanceof Error ? e.message : String(e)),
+        ),
+    [],
+  );
 
   useEffect(() => {
-    refresh();
-    return onSignedOut(refresh);
+    void refresh();
+    return onSignedOut(() => void refresh());
   }, [refresh]);
+
+  // When the connection (or the PC) comes back, pick up where we were.
+  useEffect(() => {
+    if (!error) return;
+    const again = () => void refresh();
+    const id = window.setInterval(again, 15000);
+    window.addEventListener("online", again);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("online", again);
+    };
+  }, [error, refresh]);
 
   const overlay = intro && (
     <Intro onDone={endIntro} kids={!!status?.profile?.kids} />
   );
   const signOut = () => {
     setChoosing("");
-    void logout().finally(refresh);
+    void logout().finally(() => void refresh());
   };
 
   if (error) {
@@ -104,8 +118,10 @@ export default function App() {
           key={choosing}
           startManaging={choosing === "manage"}
           onChosen={() => {
-            setChoosing("");
-            refresh();
+            // Start the new profile at Home, and only show the app once
+            // it knows who is watching (no flash of the previous profile).
+            if (location.pathname !== "/") navigate("/", { replace: true });
+            void refresh().then(() => setChoosing(""));
           }}
           onSignOut={signOut}
         />
@@ -145,7 +161,7 @@ function Routes({
   let m: Record<string, string> | null;
 
   if ((m = matchPath("/watch/:id", path)))
-    return <PlayerPage key={m.id} fileId={Number(m.id)} />;
+    return <PlayerPage fileId={Number(m.id)} />;
 
   let page: React.ReactNode;
   if (path === "/") page = <HomePage />;
@@ -156,9 +172,9 @@ function Routes({
   else if (path === "/search") page = <SearchPage />;
   else if ((m = matchPath("/title/:id", path)))
     page = <TitlePage key={m.id} id={Number(m.id)} />;
-  else if (path === "/admin" && user.role === "admin")
+  else if (path === "/admin" && user.role === "admin" && !user.kids)
     page = <AdminPage me={user} />;
-  else if (path === "/account")
+  else if (path === "/account" && !user.kids)
     page = <AccountPage me={user} onSignOut={onSignOut} />;
   else if (path === "/about") page = <AboutPage />;
   else if (path === "/downloads") page = <DownloadsPage />;

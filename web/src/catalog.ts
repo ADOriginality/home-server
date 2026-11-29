@@ -115,6 +115,8 @@ export interface Playback {
   original_mb_per_hour?: number;
   saver_mb_per_hour?: number;
   at_home: boolean;
+  saver_only?: boolean;
+  time_left_s?: number;
 }
 
 export const fetchMyList = () => get<{ titles: Title[] }>("/api/v1/mylist").then((r) => r.titles);
@@ -165,7 +167,7 @@ export function saveProgress(fileId: number, position_s: number, duration_s: num
       body: JSON.stringify({ position_s, duration_s }),
     }).then(() => undefined);
   }
-  return request<{ completed: boolean }>("PUT", `/api/v1/progress/${fileId}`, { position_s, duration_s });
+  return request<{ completed: boolean; time_left_s?: number }>("PUT", `/api/v1/progress/${fileId}`, { position_s, duration_s });
 }
 
 /** The best wide picture for a title: TMDB backdrop, else a frame grab. */
@@ -177,3 +179,6 @@ export function wideArt(t: { backdrop_url?: string; thumb_url?: string }): strin
 export function placeholderHue(id: number): number {
   return (id * 47) % 360;
 }
+
+/** Removes a title from Continue Watching for this profile. */
+export const clearProgress = (titleId: number) => request<void>("DELETE", `/api/v1/progress/title/${titleId}`);

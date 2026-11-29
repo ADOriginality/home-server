@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { errorMessage } from "../api";
 import { ContinueCard, PlayIcon, Row, TileSkeletons, TitleCard, WideArt } from "../Cards";
-import { fetchHome, wideArt, type Home, type Title } from "../catalog";
+import { clearProgress, fetchHome, wideArt, type Home, type Title } from "../catalog";
 import { Link } from "../router";
 import { useUser } from "../userContext";
 
@@ -53,7 +53,15 @@ export default function HomePage() {
           <Row key={row.id} title={row.title}>
             {row.items?.map((it, i) => (
               <div key={it.file_id} className="tile tile-in" style={{ ["--i" as string]: i }}>
-                <ContinueCard item={it} />
+                <ContinueCard
+                  item={it}
+                  onRemove={() =>
+                    void clearProgress(it.id).then(
+                      () => fetchHome().then(setHome),
+                      (e) => setError(errorMessage(e)),
+                    )
+                  }
+                />
               </div>
             ))}
             {row.titles?.map((t, i) => {

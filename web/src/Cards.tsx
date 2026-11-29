@@ -110,24 +110,39 @@ function WideCard({ title }: { title: Title }) {
   );
 }
 
-export function ContinueCard({ item }: { item: ContinueItem }) {
+export function ContinueCard({ item, onRemove }: { item: ContinueItem; onRemove?: () => void }) {
   // Official artwork for movies; the episode's own picture for shows.
   const art = item.kind === "movie" ? (item.backdrop_url ?? item.file_thumb_url) : (item.file_thumb_url ?? wideArt(item));
   return (
-    <Link to={`/watch/${item.file_id}`} className="group block focus-visible:outline-none" aria-label={`Continue ${item.label}`}>
-      <div className="shine relative aspect-video overflow-hidden rounded-xl bg-zinc-900 shadow-[0_14px_30px_-12px_rgb(0_0_0/0.8)] ring-1 ring-white/10 motion-safe:transition-transform motion-safe:duration-300 group-focus-visible:ring-2 group-focus-visible:ring-white motion-safe:group-hover:scale-[1.04]">
-        <WideArt src={art} id={item.id} name={item.name} />
-        <div className="absolute inset-0 flex items-center justify-center">
-          <span className="glass-pill flex size-12 items-center justify-center opacity-95 motion-safe:transition group-hover:scale-110">
-            <PlayIcon className="ml-0.5 size-5 text-white" />
-          </span>
+    <div className="group relative">
+      <Link to={`/watch/${item.file_id}`} className="block focus-visible:outline-none" aria-label={`Continue ${item.label}`}>
+        <div className="shine relative aspect-video overflow-hidden rounded-xl bg-zinc-900 shadow-[0_14px_30px_-12px_rgb(0_0_0/0.8)] ring-1 ring-white/10 motion-safe:transition-transform motion-safe:duration-300 group-focus-within:ring-2 group-focus-within:ring-white motion-safe:group-hover:scale-[1.04]">
+          <WideArt src={art} id={item.id} name={item.name} />
+          <div className="absolute inset-0 flex items-center justify-center">
+            <span className="glass-pill flex size-12 items-center justify-center opacity-95 motion-safe:transition group-hover:scale-110">
+              <PlayIcon className="ml-0.5 size-5 text-white" />
+            </span>
+          </div>
+          <div className="absolute inset-x-0 bottom-0">
+            <ProgressBar value={fraction(item.position_s, item.duration_s)} />
+          </div>
         </div>
-        <div className="absolute inset-x-0 bottom-0">
-          <ProgressBar value={fraction(item.position_s, item.duration_s)} />
-        </div>
-      </div>
-      <div className="mt-1.5 truncate px-0.5 text-sm text-zinc-200">{item.label}</div>
-    </Link>
+        <div className="mt-1.5 truncate px-0.5 text-sm text-zinc-200">{item.label}</div>
+      </Link>
+      {onRemove && (
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label={`Remove ${item.label} from Continue Watching`}
+          title="Remove from Continue Watching"
+          className="glass-pill press absolute top-1.5 right-1.5 z-10 flex size-9 items-center justify-center text-white opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+        >
+          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+      )}
+    </div>
   );
 }
 

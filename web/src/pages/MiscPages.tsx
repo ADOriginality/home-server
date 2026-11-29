@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import AccountPanel from "../AccountPanel";
+import DevicesPanel from "../DevicesPanel";
 import type { User } from "../auth";
 import { fetchHealth, type Health } from "../health";
 import LibraryPanel from "../LibraryPanel";
@@ -59,6 +60,7 @@ export function AccountPage({ me, onSignOut }: { me: User; onSignOut: () => void
           Sign out
         </button>
       </Card>
+      <DevicesPanel />
       <AccountPanel />
     </Page>
   );

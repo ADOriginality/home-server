@@ -34,6 +34,7 @@ export interface AdminStatus {
   last_backup?: string;
   recovered_from?: string;
   watching: { username: string; label: string; seen: string }[];
+  storage?: { movies: number; shows: number; videos: number; saver: number };
 }
 
 export const fetchAdminStatus = () => get<AdminStatus>("/api/v1/admin/status");
@@ -50,10 +51,12 @@ export interface Settings {
   videos_folder: string;
   restart_needed: boolean;
   saver_copies: boolean;
+  saver_remote_only: boolean;
   saver?: { running: boolean; done: number; total: number; current?: string; ready: number; waiting: number; failed: number; size_bytes: number };
 }
 
 export const fetchSettings = () => get<Settings>("/api/v1/admin/settings");
-export const saveSettings = (p: Partial<{ tmdb_key: string; bind_lan: boolean; rescan_minutes: number; saver_copies: boolean }>) =>
+export const saveSettings = (p: Partial<{ tmdb_key: string; bind_lan: boolean; rescan_minutes: number; saver_copies: boolean; saver_remote_only: boolean }>) =>
   patch<Settings>("/api/v1/admin/settings", p);
 export const deleteSaverCopies = () => post<Settings>("/api/v1/admin/saver/delete");
+export const backupNow = () => post<AdminStatus>("/api/v1/admin/backup");

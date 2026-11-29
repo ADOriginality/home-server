@@ -1,12 +1,17 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { ApiError, errorMessage } from "./api";
 import { AuthShell } from "./AuthScreens";
 import Avatar from "./Avatar";
+import { formatTime } from "./player";
 import {
   createProfile,
   deleteProfile,
+  fetchHistory,
   fetchProfiles,
+  formatMinutes,
+  resetScreenTime,
+  type HistoryItem,
   hueOf,
   maturityLevels,
   PALETTE,
@@ -101,6 +106,12 @@ export default function WhoIsWatching({
                 </span>
                 <span className="max-w-full truncate text-sm text-zinc-300 group-hover:text-white sm:text-base">{p.name}</span>
                 {p.kids && <span className="-mt-2 text-xs text-sky-300">{maturityLevels.find((m) => m.id === p.maturity)?.label ?? "Kids"}</span>}
+                {p.kids && st.can_manage && st.today_minutes && (
+                  <span className="-mt-2 text-xs text-zinc-500">
+                    {formatMinutes(st.today_minutes[String(p.id)] ?? 0)} today
+                    {p.daily_minutes > 0 ? ` of ${formatMinutes(p.daily_minutes)}` : ""}
+                  </span>
+                )}
               </button>
             </li>
           ))}
@@ -134,9 +145,11 @@ export default function WhoIsWatching({
           ) : (
             <p className="text-sm text-zinc-500">A grown up profile can add or change profiles.</p>
           )}
-          <button type="button" onClick={onSignOut} className="min-h-11 text-sm text-zinc-500 hover:text-white">
-            Sign out of this device
-          </button>
+          {st.can_manage && (
+            <button type="button" onClick={onSignOut} className="min-h-11 text-sm text-zinc-500 hover:text-white">
+              Sign out of this device
+            </button>
+          )}
         </div>
       </div>
 
@@ -168,16 +181,38 @@ export default function WhoIsWatching({
 }
 
 function Modal({ children, onClose, label }: { children: React.ReactNode; onClose: () => void; label: string }) {
+  const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const before = document.activeElement as HTMLElement | null;
+    // Keep keyboard focus inside the dialog, and give it back afterwards.
+    if (!panel.current?.contains(document.activeElement)) panel.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      if (e.key !== "Tab" || !panel.current) return;
+      const els = panel.current.querySelectorAll<HTMLElement>("button, input, select, [tabindex]:not([tabindex='-1'])");
+      if (els.length === 0) return;
+      const first = els[0];
+      const last = els[els.length - 1];
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      before?.focus?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // Rendered at the top of the page so no animated parent can shift it.
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label={label} className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 backdrop-blur-sm sm:items-center">
       <div className="absolute inset-0" onClick={onClose} />
-      <div className="glass-strong pop-in relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-3xl p-6 text-left sm:p-7" style={{ transformOrigin: "center bottom" }}>
+      <div ref={panel} tabIndex={-1} className="glass-strong pop-in relative max-h-[92dvh] outline-none w-full max-w-md overflow-y-auto rounded-3xl p-6 text-left sm:p-7" style={{ transformOrigin: "center bottom" }}>
         {children}
       </div>
     </div>,
@@ -200,12 +235,24 @@ function Unlock({
   onSubmit: (secret: string) => void;
 }) {
   const [value, setValue] = useState("");
+  // A wrong answer clears the pad for another try.
   useEffect(() => setValue(""), [error]);
   const press = (d: string) => {
-    const next = (value + d).slice(0, 4);
+    if (value.length >= 4) return; // already sent: wait for the answer
+    const next = value + d;
     setValue(next);
     if (next.length === 4) onSubmit(next);
   };
+  // A keyboard works too.
+  useEffect(() => {
+    if (kind !== "pin") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (/^[0-9]$/.test(e.key)) press(e.key);
+      else if (e.key === "Backspace") setValue((v) => (v.length >= 4 ? v : v.slice(0, -1)));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
   return (
     <Modal onClose={onCancel} label={kind === "pin" ? "Enter PIN" : "Enter password"}>
       <div className="flex flex-col items-center gap-3 text-center">
@@ -233,7 +280,7 @@ function Unlock({
                 <button
                   key={i}
                   type="button"
-                  onClick={() => (d === "<" ? setValue(value.slice(0, -1)) : press(d))}
+                  onClick={() => (d === "<" ? value.length < 4 && setValue(value.slice(0, -1)) : press(d))}
                   aria-label={d === "<" ? "Delete" : d}
                   className="glass-pill press flex size-16 items-center justify-center justify-self-center text-2xl font-semibold"
                 >
@@ -272,6 +319,8 @@ function ProfileEditor({ profile, used, onClose, onSaved }: { profile: Profile |
   // A new profile starts with a color nobody on the account has yet.
   const [color, setColor] = useState(profile?.color ?? Math.max(0, PALETTE.findIndex((_, i) => !used.includes(i))));
   const [pin, setPin] = useState("");
+  const [limit, setLimit] = useState(profile?.daily_minutes ?? 0);
+  const [history, setHistory] = useState<{ history: HistoryItem[]; today_minutes: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -290,8 +339,12 @@ function ProfileEditor({ profile, used, onClose, onSaved }: { profile: Profile |
   const save = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      if (!profile) return createProfile({ name, kids, maturity, color });
-      const patch: Parameters<typeof updateProfile>[1] = { name, kids, maturity, color };
+      if (!profile) {
+        const made = await createProfile({ name, kids, maturity, color });
+        const mine = made.profiles.find((p) => p.name.toLowerCase() === name.trim().toLowerCase());
+        return kids && limit > 0 && mine ? updateProfile(mine.id, { daily_minutes: limit }) : made;
+      }
+      const patch: Parameters<typeof updateProfile>[1] = { name, kids, maturity, color, daily_minutes: kids ? limit : 0 };
       if (!kids && pin) patch.pin = pin;
       return updateProfile(profile.id, patch);
     });
@@ -316,7 +369,7 @@ function ProfileEditor({ profile, used, onClose, onSaved }: { profile: Profile |
                 onClick={() => setColor(i)}
                 aria-label={`Color ${i + 1}`}
                 aria-pressed={color === i}
-                className={`press size-10 rounded-xl ring-offset-2 ring-offset-zinc-900 ${color === i ? "ring-2 ring-white" : ""}`}
+                className={`press size-11 rounded-xl ring-offset-2 ring-offset-zinc-900 ${color === i ? "ring-2 ring-white" : ""}`}
                 style={{ background: `linear-gradient(150deg, hsl(${hueOf(i)} 90% 66%), hsl(${h} 80% 45%))` }}
               />
             ))}
@@ -346,6 +399,20 @@ function ProfileEditor({ profile, used, onClose, onSaved }: { profile: Profile |
                 </span>
               </label>
             ))}
+            <label className="mt-3 block text-sm">
+              <span className="mb-1 block text-zinc-400">Screen time each day</span>
+              <select
+                value={limit}
+                onChange={(e) => setLimit(Number(e.target.value))}
+                className="min-h-12 w-full rounded-xl bg-black/30 px-3 text-zinc-100 ring-1 ring-white/15"
+              >
+                {[0, 30, 45, 60, 90, 120, 180, 240].map((m) => (
+                  <option key={m} value={m}>
+                    {m === 0 ? "No limit" : formatMinutes(m)}
+                  </option>
+                ))}
+              </select>
+            </label>
             <p className="pt-1 text-xs text-zinc-500">
               Videos in Media\Videos\Kids are always allowed. To allow or hide one movie or show, open it from a grown up profile and use Manage this
               title.
@@ -375,6 +442,44 @@ function ProfileEditor({ profile, used, onClose, onSaved }: { profile: Profile |
                 </Button>
               )}
             </div>
+          </div>
+        )}
+
+        {profile && (
+          <div className="rounded-2xl bg-white/5 p-3 ring-1 ring-white/10">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm text-zinc-300">What {profile.name} has watched</span>
+              <span className="flex gap-2">
+                {profile.kids && profile.daily_minutes > 0 && (
+                  <Button type="button" variant="plain" disabled={busy} onClick={() => void run(() => resetScreenTime(profile.id))}>
+                    Give more time today
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="plain"
+                  onClick={() => (history ? setHistory(null) : void fetchHistory(profile.id).then(setHistory, (e) => setError(errorMessage(e))))}
+                >
+                  {history ? "Hide" : "Show"}
+                </Button>
+              </span>
+            </div>
+            {history && (
+              <>
+                <p className="mt-2 text-xs text-zinc-500">Today: {formatMinutes(history.today_minutes)}</p>
+                {history.history.length === 0 && <p className="mt-2 text-sm text-zinc-500">Nothing yet.</p>}
+                <ul className="mt-2 max-h-56 space-y-2 overflow-y-auto text-sm">
+                  {history.history.map((h) => (
+                    <li key={h.file_id} className="flex items-baseline justify-between gap-3">
+                      <span className="min-w-0 truncate text-zinc-200">{h.label || "A video that was removed"}</span>
+                      <span className="shrink-0 text-xs text-zinc-500">
+                        {h.completed ? "finished" : formatTime(h.position_s)}, {new Date(h.watched_at).toLocaleDateString()}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
           </div>
         )}
 

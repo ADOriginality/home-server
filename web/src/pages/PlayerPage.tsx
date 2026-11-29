@@ -1,9 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { errorMessage } from "../api";
+import { ApiError, errorMessage } from "../api";
 import { PlayIcon } from "../Cards";
 import { fetchPlayback, saveProgress, type Playback } from "../catalog";
 import { attachStream } from "../hls";
-import { detectCaps, formatTime, keyAction, loadPrefs, netInfo, pickSource, pickSubtitle, savePrefs, shouldSave, showNextCard, SPEEDS, type Quality } from "../player";
+import {
+  clampSeek,
+  detectCaps,
+  formatTime,
+  keyAction,
+  loadPrefs,
+  netInfo,
+  onEndedAction,
+  pickSource,
+  pickSubtitle,
+  savePrefs,
+  shouldSave,
+  showNextCard,
+  SLEEP_CHOICES,
+  SPEEDS,
+  tapZone,
+  type Quality,
+} from "../player";
 import { navigate } from "../router";
 import { useUser } from "../userContext";
 
@@ -13,13 +30,18 @@ function browserCaps(): string {
 }
 
 type FsVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
+type Menu = "" | "subs" | "speed" | "settings";
 
 const pipSupported = typeof document !== "undefined" && "pictureInPictureEnabled" in document && document.pictureInPictureEnabled;
 
+/**
+ * The player. It is one long lived screen: going to the next episode swaps
+ * the video inside it, so full screen and picture in picture carry on.
+ */
 export default function PlayerPage({ fileId }: { fileId: number }) {
   const [pb, setPb] = useState<Playback | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Shown for a few seconds after resuming, Netflix style.
+  // Shown for a few seconds after resuming.
   const [startOver, setStartOver] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
@@ -27,12 +49,20 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
   const [captions, setCaptions] = useState<string>("off");
-  const [menu, setMenu] = useState<"" | "subs" | "speed" | "quality">("");
+  const [menu, setMenu] = useState<Menu>("");
   const [quality, setQuality] = useState<Quality>(() => loadPrefs().quality);
+  const [autoplay, setAutoplay] = useState(() => loadPrefs().autoplay);
   const [speed, setSpeed] = useState(1);
-  const kids = !!useUser()?.kids;
   const [controls, setControls] = useState(true);
   const [buffering, setBuffering] = useState(false);
+  // "ask": Still watching?  "sleep": the sleep timer ran out.
+  // "timeup": a kids profile used today's screen time.
+  const [stopped, setStopped] = useState<"" | "ask" | "sleep" | "timeup" | "ended">("");
+  const [sleep, setSleep] = useState("off");
+  const [timeLeft, setTimeLeft] = useState<number | null>(null);
+  const [flash, setFlash] = useState<"" | "back" | "forward">("");
+  const kids = !!useUser()?.kids;
+
   const video = useRef<FsVideo>(null);
   const box = useRef<HTMLDivElement>(null);
   const lastSaved = useRef<number | null>(null);
@@ -43,12 +73,28 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
   // page can still save it after React has removed the element.
   const pos = useRef({ t: 0, d: 0 });
   const hideTimer = useRef<number | undefined>(undefined);
+  const menuRef = useRef<Menu>("");
+  menuRef.current = menu;
+  const rate = useRef(1);
+  // Episodes played in a row without anyone touching the player.
+  const autoCount = useRef(0);
+  const sleepAt = useRef(0);
+  const lastTap = useRef({ t: 0, x: 0 });
+  const tapTimer = useRef<number | undefined>(undefined);
 
+  // Load the video's details whenever the file changes.
   useEffect(() => {
     let live = true;
     setPb(null);
     setError(null);
+    setStopped("");
+    setTime(0);
+    setDuration(0);
+    setMenu("");
+    setBuffering(false);
     lastSaved.current = null;
+    pendingSeek.current = 0;
+    pos.current = { t: 0, d: 0 };
     fetchPlayback(fileId, browserCaps()).then(
       (p) => {
         if (!live) return;
@@ -57,8 +103,13 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
         pos.current = { t: p.resume_s, d: p.file.duration_s };
         setStartOver(p.resume_s > 0);
         setCaptions(pickSubtitle(p.subtitles, loadPrefs().subtitles));
+        setTimeLeft(p.time_left_s ?? null);
       },
-      (e) => live && setError(errorMessage(e)),
+      (e) => {
+        if (!live) return;
+        if (e instanceof ApiError && e.code === "time_up") setStopped("timeup");
+        else setError(errorMessage(e));
+      },
     );
     return () => {
       live = false;
@@ -75,15 +126,6 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pb, source.url]);
 
-  // Switching quality keeps the spot and keeps playing.
-  const chooseQuality = (q: Quality) => {
-    const v = video.current;
-    if (v && v.currentTime > 1) pendingSeek.current = v.currentTime;
-    setQuality(q);
-    savePrefs({ quality: q });
-    setMenu("");
-  };
-
   const save = useCallback(
     (keepalive = false) => {
       const v = video.current;
@@ -95,7 +137,17 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
       // saved spot instead of overwriting it with 0.
       if (!pb || !(t > 0) || t === lastSaved.current) return;
       lastSaved.current = t;
-      void saveProgress(pb.file.id, t, d || pb.file.duration_s, keepalive).catch(() => undefined);
+      void saveProgress(pb.file.id, t, d || pb.file.duration_s, keepalive).then(
+        (r) => {
+          if (!r || r.time_left_s === undefined) return;
+          setTimeLeft(r.time_left_s);
+          if (r.time_left_s <= 0) {
+            video.current?.pause();
+            setStopped("timeup");
+          }
+        },
+        () => undefined,
+      );
     },
     [pb],
   );
@@ -103,10 +155,10 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
   // Jump to the resume point as soon as the browser can seek.
   const applySeek = useCallback(() => {
     const v = video.current;
-    const target = pendingSeek.current;
-    if (!v || target <= 0 || v.readyState < 1) return;
-    if (Math.abs(v.currentTime - target) > 2) v.currentTime = target;
-    else pendingSeek.current = 0;
+    if (!v || pendingSeek.current <= 0 || v.readyState < 1) return;
+    const target = clampSeek(pendingSeek.current, v.duration);
+    if (target <= 0 || Math.abs(v.currentTime - target) <= 2) pendingSeek.current = 0;
+    else v.currentTime = target;
   }, []);
 
   useEffect(() => {
@@ -149,9 +201,12 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
     v.muted = prefs.muted;
   }, [pb]);
 
-  useEffect(() => {
-    if (video.current) video.current.playbackRate = speed;
-  }, [speed, pb]);
+  const chooseSpeed = (r: number) => {
+    rate.current = r;
+    setSpeed(r);
+    if (video.current) video.current.playbackRate = r;
+    setMenu("");
+  };
 
   const chooseCaptions = useCallback(
     (id: string) => {
@@ -162,6 +217,23 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
     [pb],
   );
 
+  // Switching quality keeps the spot and keeps playing.
+  const chooseQuality = (q: Quality) => {
+    const v = video.current;
+    // Only a real change of file needs the jump back to this spot.
+    if (pb && v && v.currentTime > 1 && pickSource(pb, q, netInfo()).url !== source.url) pendingSeek.current = v.currentTime;
+    setQuality(q);
+    savePrefs({ quality: q });
+    setMenu("");
+  };
+
+  const chooseSleep = (id: string) => {
+    setSleep(id);
+    const c = SLEEP_CHOICES.find((x) => x.id === id);
+    sleepAt.current = c?.minutes ? Date.now() + c.minutes * 60000 : 0;
+    setMenu("");
+  };
+
   const pip = useCallback(() => {
     const v = video.current;
     if (!v) return;
@@ -169,13 +241,17 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
     else void v.requestPictureInPicture?.().catch(() => undefined);
   }, []);
 
+  // Any touch, click or key counts as "someone is here".
   const poke = useCallback(() => {
+    autoCount.current = 0;
     setControls(true);
     window.clearTimeout(hideTimer.current);
     hideTimer.current = window.setTimeout(() => {
-      if (video.current && !video.current.paused) setControls(false);
+      // Keep the controls while a menu is open or the video is paused.
+      if (video.current && !video.current.paused && menuRef.current === "") setControls(false);
     }, 3000);
   }, []);
+  useEffect(() => () => window.clearTimeout(hideTimer.current), []);
 
   const toggle = useCallback(() => {
     const v = video.current;
@@ -184,10 +260,12 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
     else v.pause();
   }, []);
 
-  const seekBy = (d: number) => {
+  const seekBy = useCallback((d: number) => {
     const v = video.current;
-    if (v) v.currentTime = Math.max(0, Math.min((v.duration || 0) - 1, v.currentTime + d));
-  };
+    if (!v) return;
+    pendingSeek.current = 0;
+    v.currentTime = Math.max(0, Math.min((v.duration || 0) - 1, v.currentTime + d));
+  }, []);
 
   const fullscreen = useCallback(() => {
     const v = video.current;
@@ -196,11 +274,63 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
     else v?.webkitEnterFullscreen?.(); // iPhone
   }, []);
 
+  const goNext = useCallback(() => {
+    if (!pb?.next) return;
+    save();
+    navigate(`/watch/${pb.next.file_id}`, { replace: true });
+  }, [pb, save]);
+
+  const back = useCallback(() => {
+    save();
+    // Replace, so the browser's Back button does not bounce into the player.
+    if (pb?.file.title_id) navigate(`/title/${pb.file.title_id}`, { replace: true });
+    else history.back();
+  }, [pb, save]);
+
+  // Mouse: click plays or pauses. Touch: one tap shows or hides the
+  // controls, a double tap on the left or right skips 10 seconds.
+  const onSurface = (e: React.PointerEvent<HTMLVideoElement>) => {
+    if (e.pointerType === "mouse") {
+      poke();
+      toggle();
+      return;
+    }
+    const now = Date.now();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const zone = tapZone(x, rect.width);
+    if (now - lastTap.current.t < 320 && zone !== "middle" && tapZone(lastTap.current.x, rect.width) === zone) {
+      window.clearTimeout(tapTimer.current);
+      lastTap.current = { t: 0, x: 0 };
+      seekBy(zone === "back" ? -10 : 10);
+      setFlash(zone);
+      window.setTimeout(() => setFlash(""), 500);
+      poke();
+      return;
+    }
+    lastTap.current = { t: now, x };
+    const wasShown = controls;
+    window.clearTimeout(tapTimer.current);
+    tapTimer.current = window.setTimeout(() => {
+      if (wasShown && playing) {
+        setControls(false);
+        setMenu("");
+      } else poke();
+    }, 330);
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement && e.target.type !== "range") return;
+      const el = e.target as HTMLElement | null;
+      if (el instanceof HTMLInputElement && el.type !== "range") return;
+      if (e.key === "Escape" && menuRef.current !== "") {
+        setMenu("");
+        return;
+      }
+      // Space and Enter on a focused button press that button.
+      if ((e.key === " " || e.key === "Enter") && el instanceof HTMLButtonElement) return;
       const v = video.current;
-      const a = keyAction(e.key);
+      const a = keyAction(e.key, e);
       if (!a || !v) return;
       e.preventDefault();
       poke();
@@ -227,56 +357,122 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
           fullscreen();
           break;
         case "captions":
-          chooseCaptions(captions !== "off" ? "off" : (pb?.subtitles.find((s) => !s.forced) ?? pb?.subtitles[0])?.id ?? "off");
+          chooseCaptions(captions !== "off" ? "off" : ((pb?.subtitles.find((s) => !s.forced) ?? pb?.subtitles[0])?.id ?? "off"));
           break;
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggle, fullscreen, poke, pb, captions, chooseCaptions]);
+  }, [toggle, fullscreen, poke, pb, captions, chooseCaptions, seekBy]);
 
-  const back = () => {
+  // Lock screen and headphone controls (phones, tablets, media keys).
+  useEffect(() => {
+    if (!pb || !("mediaSession" in navigator)) return;
+    const ms = navigator.mediaSession;
+    const art = pb.file.backdrop_url ?? pb.file.thumb_url;
+    try {
+      ms.metadata = new MediaMetadata({
+        title: pb.label,
+        artist: "DriveFlix",
+        artwork: art ? [{ src: art, sizes: "640x360", type: "image/jpeg" }] : [],
+      });
+      const set = (name: MediaSessionAction, fn: MediaSessionActionHandler | null) => {
+        try {
+          ms.setActionHandler(name, fn);
+        } catch {
+          // This browser does not offer that button.
+        }
+      };
+      set("play", () => void video.current?.play().catch(() => undefined));
+      set("pause", () => video.current?.pause());
+      set("seekbackward", () => seekBy(-10));
+      set("seekforward", () => seekBy(10));
+      set("nexttrack", pb.next ? goNext : null);
+      return () => {
+        for (const n of ["play", "pause", "seekbackward", "seekforward", "nexttrack"] as MediaSessionAction[]) set(n, null);
+      };
+    } catch {
+      return;
+    }
+  }, [pb, seekBy, goNext]);
+
+  // Sleep timer.
+  useEffect(() => {
+    if (sleep === "off" || sleep === "end") return;
+    const id = window.setInterval(() => {
+      if (sleepAt.current && Date.now() >= sleepAt.current) {
+        sleepAt.current = 0;
+        setSleep("off");
+        video.current?.pause();
+        setStopped("sleep");
+      }
+    }, 5000);
+    return () => window.clearInterval(id);
+  }, [sleep]);
+
+  const onEnded = () => {
     save();
-    if (pb?.file.title_id) navigate(`/title/${pb.file.title_id}`);
-    else history.back();
+    switch (onEndedAction({ hasNext: !!pb?.next, autoplay, autoCount: autoCount.current, sleepAtEnd: sleep === "end" })) {
+      case "next":
+        autoCount.current++;
+        goNext();
+        break;
+      case "ask":
+        setStopped("ask");
+        break;
+      default:
+        if (sleep === "end") {
+          setSleep("off");
+          setStopped("sleep");
+        } else setStopped("ended");
+    }
   };
 
-  if (error) {
-    return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-black p-8 text-center text-zinc-200">
-        <p className="max-w-md">{error}</p>
-        <button type="button" onClick={() => history.back()} className="min-h-11 glass-pill press px-5">
+  const resume = () => {
+    setStopped("");
+    autoCount.current = 0;
+    void video.current?.play().catch(() => undefined);
+  };
+
+  const fullScreenMessage = (title: string, body: React.ReactNode, extra?: React.ReactNode) => (
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-black p-8 text-center text-zinc-200">
+      <h1 className="text-2xl font-semibold">{title}</h1>
+      <div className="max-w-md text-zinc-400">{body}</div>
+      <div className="flex flex-wrap justify-center gap-3">
+        {extra}
+        <button type="button" onClick={() => (pb ? back() : history.back())} className="glass-pill press min-h-11 px-6 font-semibold">
           Go back
         </button>
       </div>
+    </div>
+  );
+
+  if (stopped === "timeup") {
+    return fullScreenMessage(
+      "That is all for today",
+      "Today's screen time is used up. There will be more tomorrow, or a grown up can add time from Manage profiles.",
     );
   }
+  if (error) return fullScreenMessage("This video could not play", error);
   if (!pb) return <div className="min-h-dvh bg-black" />;
-
   if (!source.url) {
-    return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-black p-8 text-center text-zinc-200">
-        <h1 className="text-xl font-semibold">{pb.label}</h1>
-        <p className="max-w-md text-zinc-400">
-          Browsers cannot play this file as it is ({pb.reason}). Convert it to MP4 with HandBrake (H.264 video, AAC audio), put the MP4
-          in the same folder, and it will play here.
-        </p>
-        <button type="button" onClick={back} className="min-h-11 glass-pill press px-5">
-          Go back
-        </button>
-      </div>
+    return fullScreenMessage(
+      pb.label,
+      <>
+        Browsers cannot play this file as it is ({pb.reason}). Convert it to MP4 with HandBrake (H.264 video, AAC audio), put the MP4 in the same
+        folder, and it will play here.
+      </>,
     );
   }
 
-  const nextCard = showNextCard(time, duration, !!pb.next);
+  const nextCard = stopped === "" && showNextCard(time, duration, !!pb.next) && autoplay && sleep !== "end";
+  const hasQuality = !!pb.saver_url && !!pb.url && pb.saver_url !== pb.url;
+  const shown = controls || !playing;
+  const menuBox = "glass-strong pop-in absolute right-0 bottom-14 max-h-[60vh] overflow-y-auto rounded-2xl text-sm";
+  const item = (active: boolean) => `block min-h-11 w-full px-4 py-2 text-left hover:bg-white/10 ${active ? "font-semibold text-white" : "text-zinc-300"}`;
 
   return (
-    <div
-      ref={box}
-      className={`fixed inset-0 z-50 bg-black ${controls ? "" : "cursor-none"}`}
-      onMouseMove={poke}
-      onTouchStart={poke}
-    >
+    <div ref={box} className={`fixed inset-0 z-50 bg-black select-none ${shown ? "" : "cursor-none"}`} onMouseMove={poke} onKeyDownCapture={poke}>
       <video
         ref={video}
         className="size-full"
@@ -284,9 +480,11 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
         playsInline
         autoPlay
         preload="metadata"
-        onClick={toggle}
+        onPointerUp={onSurface}
+        onDoubleClick={(e) => e.nativeEvent instanceof MouseEvent && !("ontouchstart" in window) && fullscreen()}
         onPlay={() => {
           setPlaying(true);
+          setStopped("");
           poke();
         }}
         onPause={() => {
@@ -302,6 +500,8 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
         onCanPlay={() => setBuffering(false)}
         onLoadedMetadata={(e) => {
           setDuration(e.currentTarget.duration || pb.file.duration_s);
+          // A new file resets the speed: put the chosen one back.
+          e.currentTarget.playbackRate = rate.current;
           applySeek();
         }}
         onSeeked={applySeek}
@@ -320,23 +520,26 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
           savePrefs({ volume: e.currentTarget.volume, muted: e.currentTarget.muted });
         }}
         onRateChange={(e) => setSpeed(e.currentTarget.playbackRate)}
-        onEnded={() => {
-          save();
-          if (pb.next) navigate(`/watch/${pb.next.file_id}`, { replace: true });
-        }}
+        onEnded={onEnded}
       >
         {pb.subtitles.map((s) => (
           <track key={s.id} id={s.id} kind="subtitles" src={s.url} label={s.label} srcLang={s.language || undefined} />
         ))}
       </video>
 
-      {buffering && (
+      {flash && (
+        <div className={`pointer-events-none absolute top-1/2 -translate-y-1/2 ${flash === "back" ? "left-[12%]" : "right-[12%]"}`}>
+          <span className="glass-pill pop-in flex size-20 items-center justify-center text-lg font-bold">{flash === "back" ? "-10" : "+10"}</span>
+        </div>
+      )}
+
+      {buffering && stopped === "" && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div className="size-14 rounded-full border-4 border-white/20 border-t-white motion-safe:animate-spin" />
         </div>
       )}
 
-      {startOver && pb.resume_s > 0 && (
+      {startOver && pb.resume_s > 0 && stopped === "" && (
         <button
           type="button"
           onClick={() => {
@@ -347,13 +550,19 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
               void video.current.play().catch(() => undefined);
             }
           }}
-          className="glass-pill press absolute top-20 left-1/2 z-30 -translate-x-1/2 px-5 py-2.5 text-sm font-semibold hover:bg-white/20"
+          className="glass-pill press absolute top-24 left-1/2 z-30 -translate-x-1/2 px-5 py-2.5 text-sm font-semibold whitespace-nowrap hover:bg-white/20"
         >
           Resumed from {formatTime(pb.resume_s)}. Start over
         </button>
       )}
 
-      {!playing && !buffering && (
+      {timeLeft !== null && timeLeft > 0 && timeLeft <= 300 && stopped === "" && (
+        <div className="glass-pill pointer-events-none absolute top-24 right-4 z-30 px-4 py-2 text-sm font-semibold">
+          {Math.max(1, Math.ceil(timeLeft / 60))} min of screen time left
+        </div>
+      )}
+
+      {!playing && !buffering && stopped === "" && (
         <button
           type="button"
           aria-label="Play"
@@ -364,19 +573,63 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
         </button>
       )}
 
+      {(stopped === "ask" || stopped === "sleep" || stopped === "ended") && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/75 p-6 backdrop-blur-sm">
+          <div className="glass-strong pop-in w-full max-w-sm rounded-3xl p-6 text-center" style={{ transformOrigin: "center" }}>
+            <h2 className="text-xl font-semibold">{stopped === "ask" ? "Still watching?" : stopped === "sleep" ? "Sleep timer ended" : "Finished"}</h2>
+            <p className="mt-2 text-sm text-zinc-400">
+              {stopped === "ask"
+                ? "Playback paused to save data, since nobody has touched the player for a while."
+                : stopped === "sleep"
+                  ? "Playback stopped. Sweet dreams."
+                  : pb.label}
+            </p>
+            <div className="mt-5 flex flex-col gap-2">
+              {pb.next && stopped !== "sleep" && (
+                <button
+                  type="button"
+                  autoFocus
+                  onClick={() => {
+                    autoCount.current = 0;
+                    goNext();
+                  }}
+                  className="press min-h-12 rounded-full bg-white px-5 font-bold text-black"
+                >
+                  Play {pb.next.label}
+                </button>
+              )}
+              {stopped === "sleep" && time < duration - 1 && (
+                <button type="button" autoFocus onClick={resume} className="press min-h-12 rounded-full bg-white px-5 font-bold text-black">
+                  Keep watching
+                </button>
+              )}
+              <button type="button" onClick={back} className="glass-pill press min-h-12 px-5 font-semibold">
+                Back to {pb.file.title_name || "the title"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {nextCard && pb.next && (
         <button
           type="button"
-          onClick={() => navigate(`/watch/${pb.next!.file_id}`, { replace: true })}
-          className="glass-strong pop-in press absolute right-4 bottom-28 rounded-2xl px-5 py-3 text-left hover:bg-white/10 sm:right-8"
+          onClick={() => {
+            autoCount.current = 0;
+            goNext();
+          }}
+          className="glass-strong pop-in press absolute right-4 bottom-32 z-30 max-w-[80vw] rounded-2xl px-5 py-3 text-left hover:bg-white/10 sm:right-8"
         >
           <span className="block text-xs text-zinc-400">Up next in {Math.max(0, Math.ceil(duration - time))}s</span>
-          <span className="font-semibold">{pb.next.label}</span>
+          <span className="block truncate font-semibold">{pb.next.label}</span>
         </button>
       )}
 
-      <div className={`absolute inset-0 flex flex-col justify-between motion-safe:transition-opacity ${controls || !playing ? "opacity-100" : "pointer-events-none opacity-0"}`}>
-        <div className="flex items-center gap-3 bg-gradient-to-b from-black/80 to-transparent p-3 sm:p-5">
+      {/* The controls: only the two bars take clicks, so the picture between them still does. */}
+      <div className={`pointer-events-none absolute inset-0 z-20 flex flex-col justify-between motion-safe:transition-opacity ${shown ? "opacity-100" : "opacity-0"}`}>
+        <div
+          className={`flex items-center gap-3 bg-gradient-to-b from-black/80 to-transparent p-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:p-5 ${shown ? "pointer-events-auto" : ""}`}
+        >
           <button type="button" onClick={back} aria-label="Back" className="glass-pill press flex size-11 shrink-0 items-center justify-center">
             <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <path d="M15 18l-6-6 6-6" />
@@ -388,18 +641,24 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
               Data saver
             </span>
           )}
+          {sleep !== "off" && <span className="shrink-0 rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-semibold text-zinc-200">Sleep timer on</span>}
         </div>
 
-        <div className="bg-gradient-to-t from-black/90 to-transparent p-3 sm:p-5">
+        <div
+          className={`bg-gradient-to-t from-black/90 to-transparent p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-5 ${shown ? "pointer-events-auto" : ""}`}
+        >
           <input
             type="range"
             aria-label="Seek"
+            aria-valuetext={`${formatTime(time)} of ${formatTime(duration)}`}
             min={0}
             max={duration || 0}
             step={1}
             value={Math.min(time, duration || 0)}
             onChange={(e) => {
+              pendingSeek.current = 0;
               if (video.current) video.current.currentTime = Number(e.target.value);
+              poke();
             }}
             className="h-11 w-full cursor-pointer accent-red-600"
           />
@@ -443,12 +702,12 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
             <span className="flex-1" />
             {pb.subtitles.length > 0 && (
               <div className="relative">
-                <CtrlButton big={kids} label="Subtitles" onClick={() => setMenu(menu === "subs" ? "" : "subs")} active={captions !== "off"}>
+                <CtrlButton big={kids} label="Subtitles" onClick={() => setMenu(menu === "subs" ? "" : "subs")} active={captions !== "off"} expanded={menu === "subs"}>
                   <rect x="3" y="6" width="18" height="12" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
                   <text x="12" y="15" textAnchor="middle" fontSize="7" fontWeight="bold" fill="currentColor">CC</text>
                 </CtrlButton>
                 {menu === "subs" && (
-                  <ul className="absolute right-0 bottom-12 w-56 glass-strong pop-in overflow-hidden rounded-2xl text-sm">
+                  <ul className={`${menuBox} w-56`}>
                     {[{ id: "off", label: "Off" }, ...pb.subtitles].map((s) => (
                       <li key={s.id}>
                         <button
@@ -457,7 +716,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
                             chooseCaptions(s.id);
                             setMenu("");
                           }}
-                          className={`block min-h-11 w-full px-4 text-left hover:bg-white/10 ${captions === s.id ? "font-semibold text-white" : "text-zinc-300"}`}
+                          className={item(captions === s.id)}
                         >
                           {captions === s.id ? "✓ " : ""}
                           {s.label}
@@ -468,64 +727,79 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
                 )}
               </div>
             )}
-            {!kids && pb.saver_url && pb.url && pb.saver_url !== pb.url && (
-              <div className="relative">
-                <CtrlButton label="Quality" onClick={() => setMenu(menu === "quality" ? "" : "quality")} active={source.saver}>
-                  <path
-                    d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm7.4-2.5a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.3 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1L11 21h4l.3-2.9a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5z"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                  />
-                </CtrlButton>
-                {menu === "quality" && (
-                  <ul className="absolute right-0 bottom-12 w-72 glass-strong pop-in overflow-hidden rounded-2xl text-sm">
-                    {(
-                      [
-                        ["auto", "Auto", pb.at_home ? "Full quality at home, data saver away" : "Data saver while away from home"],
-                        ["original", "Full quality", pb.original_mb_per_hour ? `About ${mbh(pb.original_mb_per_hour)} an hour` : ""],
-                        ["saver", "Data saver", pb.saver_mb_per_hour ? `480p, about ${mbh(pb.saver_mb_per_hour)} an hour` : "480p"],
-                      ] as [Quality, string, string][]
-                    ).map(([q, label, hint]) => (
-                      <li key={q}>
-                        <button
-                          type="button"
-                          onClick={() => chooseQuality(q)}
-                          className={`block min-h-12 w-full px-4 py-2 text-left hover:bg-white/10 ${quality === q ? "font-semibold text-white" : "text-zinc-300"}`}
-                        >
+            <div className="relative">
+              <CtrlButton big={kids} label="Settings" onClick={() => setMenu(menu === "settings" ? "" : "settings")} active={source.saver || sleep !== "off"} expanded={menu === "settings"}>
+                <path
+                  d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm7.4-2.5a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.3 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1L11 21h4l.3-2.9a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5z"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                />
+              </CtrlButton>
+              {menu === "settings" && (
+                <div className={`${menuBox} w-72`}>
+                  {hasQuality && !kids && (
+                    <>
+                      <p className="px-4 pt-3 pb-1 text-xs font-semibold tracking-wide text-zinc-500 uppercase">Quality</p>
+                      {(
+                        [
+                          ["auto", "Auto", pb.at_home ? "Full quality at home, data saver away" : "Data saver while away from home"],
+                          ["original", "Full quality", pb.original_mb_per_hour ? `About ${mbh(pb.original_mb_per_hour)} an hour` : ""],
+                          ["saver", "Data saver", pb.saver_mb_per_hour ? `480p, about ${mbh(pb.saver_mb_per_hour)} an hour` : "480p"],
+                        ] as [Quality, string, string][]
+                      ).map(([q, label, hint]) => (
+                        <button key={q} type="button" onClick={() => chooseQuality(q)} className={item(quality === q)}>
                           {quality === q ? "✓ " : ""}
                           {label}
                           {hint && <span className="block text-xs font-normal text-zinc-500">{hint}</span>}
                         </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
+                      ))}
+                    </>
+                  )}
+                  {pb.saver_only && <p className="px-4 pt-3 text-xs text-zinc-500">Away from home this plays in data saver quality.</p>}
+                  <p className="px-4 pt-3 pb-1 text-xs font-semibold tracking-wide text-zinc-500 uppercase">Sleep timer</p>
+                  {SLEEP_CHOICES.map((c) => (
+                    <button key={c.id} type="button" onClick={() => chooseSleep(c.id)} className={item(sleep === c.id)}>
+                      {sleep === c.id ? "✓ " : ""}
+                      {c.label}
+                    </button>
+                  ))}
+                  {pb.next && (
+                    <>
+                      <p className="px-4 pt-3 pb-1 text-xs font-semibold tracking-wide text-zinc-500 uppercase">When this ends</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAutoplay(!autoplay);
+                          savePrefs({ autoplay: !autoplay });
+                        }}
+                        aria-pressed={autoplay}
+                        className={item(false)}
+                      >
+                        {autoplay ? "✓ " : ""}Play the next one automatically
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
             {!kids && (
               <div className="relative">
                 <button
                   type="button"
                   onClick={() => setMenu(menu === "speed" ? "" : "speed")}
                   aria-label="Playback speed"
+                  aria-expanded={menu === "speed"}
                   title="Playback speed"
                   className={`flex h-11 min-w-11 items-center justify-center rounded-full px-2 text-sm font-semibold tabular-nums hover:bg-white/10 ${speed !== 1 ? "text-red-500" : "text-white"}`}
                 >
                   {speed}x
                 </button>
                 {menu === "speed" && (
-                  <ul className="absolute right-0 bottom-12 w-36 glass-strong pop-in overflow-hidden rounded-2xl text-sm">
+                  <ul className={`${menuBox} w-36`}>
                     {SPEEDS.map((r) => (
                       <li key={r}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSpeed(r);
-                            setMenu("");
-                          }}
-                          className={`block min-h-11 w-full px-4 text-left hover:bg-white/10 ${speed === r ? "font-semibold text-white" : "text-zinc-300"}`}
-                        >
+                        <button type="button" onClick={() => chooseSpeed(r)} className={item(speed === r)}>
                           {speed === r ? "✓ " : ""}
                           {r === 1 ? "Normal" : `${r}x`}
                         </button>
@@ -542,7 +816,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
               </CtrlButton>
             )}
             {pb.next && (
-              <CtrlButton big={kids} label={`Next: ${pb.next.label}`} onClick={() => navigate(`/watch/${pb.next!.file_id}`, { replace: true })}>
+              <CtrlButton big={kids} label={`Next: ${pb.next.label}`} onClick={goNext}>
                 <path d="M6 5.5v13l9-6.5zM17 5h2v14h-2z" fill="currentColor" />
               </CtrlButton>
             )}
@@ -556,12 +830,27 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
   );
 }
 
-function CtrlButton({ label, onClick, children, active, big }: { label: string; onClick: () => void; children: React.ReactNode; active?: boolean; big?: boolean }) {
+function CtrlButton({
+  label,
+  onClick,
+  children,
+  active,
+  big,
+  expanded,
+}: {
+  label: string;
+  onClick: () => void;
+  children: React.ReactNode;
+  active?: boolean;
+  big?: boolean;
+  expanded?: boolean;
+}) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-label={label}
+      aria-expanded={expanded}
       title={label}
       className={`flex items-center justify-center rounded-full hover:bg-white/10 ${big ? "size-14" : "size-11"} ${active ? "text-red-500" : "text-white"}`}
     >

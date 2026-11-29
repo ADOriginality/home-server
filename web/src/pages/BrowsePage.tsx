@@ -43,6 +43,8 @@ function useBrowse(params: BrowseParams, enabled = true) {
   const [page, setPage] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const key = JSON.stringify(params);
+  const keyRef = useRef(key);
+  keyRef.current = key;
   useEffect(() => {
     if (!enabled) {
       setTitles(null);
@@ -64,11 +66,28 @@ function useBrowse(params: BrowseParams, enabled = true) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, enabled]);
-  const more = () =>
-    browse({ ...params, page: page + 1 }).then((r) => {
-      setTitles((t) => [...(t ?? []), ...r.titles]);
-      setPage(page + 1);
-    });
+  const loading = useRef(false);
+  const more = () => {
+    if (loading.current) return Promise.resolve(); // a double tap loads once
+    loading.current = true;
+    const forKey = key;
+    return browse({ ...params, page: page + 1 })
+      .then(
+        (r) => {
+          // Filters changed while this was loading: drop the old page.
+          if (forKey !== keyRef.current) return;
+          setTitles((t) => {
+            const have = new Set((t ?? []).map((x) => x.id));
+            return [...(t ?? []), ...r.titles.filter((x) => !have.has(x.id))];
+          });
+          setPage((p) => p + 1);
+        },
+        (e) => setError(errorMessage(e)),
+      )
+      .finally(() => {
+        loading.current = false;
+      });
+  };
   return { titles, total, error, more };
 }
 

@@ -108,6 +108,22 @@ export default function SettingsPanel() {
             </span>
           </span>
         </label>
+        <label className="flex min-h-11 items-start gap-3 text-zinc-300">
+          <input
+            type="checkbox"
+            checked={s.saver_remote_only}
+            disabled={busy}
+            onChange={(e) => void save({ saver_remote_only: e.target.checked }, e.target.checked ? "Away from home now always uses data saver." : "Full quality is allowed away from home again.")}
+            className="mt-3 size-5 accent-red-600"
+          />
+          <span className="pt-2.5">
+            Away from home, always use the data saver copy
+            <span className="block text-sm text-zinc-500">
+              Turns off the Full quality choice outside your home network, so nobody can use up your internet or their mobile data by accident.
+              Videos without a copy yet still play in full quality.
+            </span>
+          </span>
+        </label>
         {s.saver && (
           <div className="rounded-lg bg-zinc-800/50 p-3 text-zinc-400">
             <p>
