@@ -85,7 +85,8 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
   // Load the video's details whenever the file changes.
   useEffect(() => {
     let live = true;
-    setPb(null);
+    // The previous video stays on screen until the next one is ready, so
+    // full screen and picture in picture carry over between episodes.
     setError(null);
     setStopped("");
     setTime(0);
@@ -134,8 +135,9 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
       }
       const { t, d } = pos.current;
       // Nothing played yet, or the resume jump has not happened: keep the
-      // saved spot instead of overwriting it with 0.
-      if (!pb || !(t > 0) || t === lastSaved.current) return;
+      // saved spot instead of overwriting it with 0. While the next video
+      // is loading, the old one's position is not ours to save.
+      if (!pb || pb.file.id !== fileId || !(t > 0) || t === lastSaved.current) return;
       lastSaved.current = t;
       void saveProgress(pb.file.id, t, d || pb.file.duration_s, keepalive).then(
         (r) => {
@@ -149,7 +151,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
         () => undefined,
       );
     },
-    [pb],
+    [pb, fileId],
   );
 
   // Jump to the resume point as soon as the browser can seek.
@@ -241,9 +243,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
     else void v.requestPictureInPicture?.().catch(() => undefined);
   }, []);
 
-  // Any touch, click or key counts as "someone is here".
-  const poke = useCallback(() => {
-    autoCount.current = 0;
+  const showControls = useCallback(() => {
     setControls(true);
     window.clearTimeout(hideTimer.current);
     hideTimer.current = window.setTimeout(() => {
@@ -251,6 +251,11 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
       if (video.current && !video.current.paused && menuRef.current === "") setControls(false);
     }, 3000);
   }, []);
+  // Any touch, click or key counts as "someone is here".
+  const poke = useCallback(() => {
+    autoCount.current = 0;
+    showControls();
+  }, [showControls]);
   useEffect(() => () => window.clearTimeout(hideTimer.current), []);
 
   const toggle = useCallback(() => {
@@ -468,7 +473,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
   const nextCard = stopped === "" && showNextCard(time, duration, !!pb.next) && autoplay && sleep !== "end";
   const hasQuality = !!pb.saver_url && !!pb.url && pb.saver_url !== pb.url;
   const shown = controls || !playing;
-  const menuBox = "glass-strong pop-in absolute right-0 bottom-14 max-h-[60vh] overflow-y-auto rounded-2xl text-sm";
+  const menuBox = "glass-strong glass-menu pop-in absolute right-0 bottom-14 max-h-[60vh] overflow-y-auto rounded-2xl text-sm";
   const item = (active: boolean) => `block min-h-11 w-full px-4 py-2 text-left hover:bg-white/10 ${active ? "font-semibold text-white" : "text-zinc-300"}`;
 
   return (
@@ -485,7 +490,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
         onPlay={() => {
           setPlaying(true);
           setStopped("");
-          poke();
+          showControls();
         }}
         onPause={() => {
           setPlaying(false);
@@ -509,7 +514,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
         onTimeUpdate={(e) => {
           const t = e.currentTarget.currentTime;
           setTime(t);
-          if (pendingSeek.current > 0) return;
+          if (pendingSeek.current > 0 || pb.file.id !== fileId) return;
           const d = e.currentTarget.duration;
           pos.current = { t, d: Number.isFinite(d) && d > 0 ? d : pos.current.d };
           if (shouldSave(lastSaved.current, t)) save();
@@ -575,7 +580,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
 
       {(stopped === "ask" || stopped === "sleep" || stopped === "ended") && (
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/75 p-6 backdrop-blur-sm">
-          <div className="glass-strong pop-in w-full max-w-sm rounded-3xl p-6 text-center" style={{ transformOrigin: "center" }}>
+          <div className="glass-strong glass-menu pop-in w-full max-w-sm rounded-3xl p-6 text-center" style={{ transformOrigin: "center" }}>
             <h2 className="text-xl font-semibold">{stopped === "ask" ? "Still watching?" : stopped === "sleep" ? "Sleep timer ended" : "Finished"}</h2>
             <p className="mt-2 text-sm text-zinc-400">
               {stopped === "ask"

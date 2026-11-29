@@ -109,6 +109,10 @@ body {
 .glass-pill {
   border-radius: 9999px;
 }
+/* Menus over a bright moving picture need a darker pane to stay readable. */
+.glass-menu {
+  background: linear-gradient(135deg, rgb(26 26 32 / 0.93), rgb(12 12 16 / 0.9));
+}
 /* The specular rim: a light edge that is brighter at the top left. */
 .glass::before,
 .glass-strong::before,

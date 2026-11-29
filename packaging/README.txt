@@ -56,6 +56,29 @@ profile and use Manage this title. Leaving a kids profile needs the
 account password, and grown up profiles can be locked with a 4 digit PIN.
 The server enforces all of this, so a copied link does not get around it.
 
+Screen time: a kids profile can have a daily limit (Manage profiles, edit
+the profile). When it is used up the video stops with "That is all for
+today". A grown up can give more time, and can see what each profile has
+watched, from the same screen.
+
+Player
+------
+Tap or move the mouse to show the controls. On a phone, double tap the
+left or right side to skip 10 seconds. The gear button has picture
+quality, a sleep timer and whether the next episode plays by itself.
+After three episodes in a row with nobody touching the player it asks
+"Still watching?" so a forgotten phone does not use data all night.
+
+Looking after it
+----------------
+Admin shows who is watching, drive space, the size of each part of the
+library and a "Back up now" button (a backup is also made every day).
+Account lists every device that is signed in, with a Sign out button for
+each. In Settings, "Away from home, always use the data saver copy" keeps
+full quality streams off your internet connection.
+If the drive is bumped or a folder cannot be read during a scan, DriveFlix
+keeps what it knew about those videos and looks again next time.
+
 Data saver
 ----------
 DriveFlix makes a smaller 480p copy of each video in the background (about

@@ -49,7 +49,7 @@ export default function Shell({
   return (
     <div className={`ambient min-h-dvh text-zinc-100 ${kids ? "kids" : ""}`}>
       <header
-        className={`fixed inset-x-0 top-0 z-40 transition-[background,box-shadow] duration-500 ${
+        className={`fixed inset-x-0 top-0 z-40 pt-[env(safe-area-inset-top)] transition-[background,box-shadow] duration-500 ${
           solid ? "bg-(--page-bg)/40 shadow-[0_10px_30px_-12px_rgb(0_0_0/0.6)] backdrop-blur-xl backdrop-saturate-150" : "bg-gradient-to-b from-black/70 via-black/30 to-transparent"
         }`}
       >
