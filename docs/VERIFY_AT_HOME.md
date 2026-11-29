@@ -558,3 +558,13 @@ it is older, the drive still has an old DriveFlix.exe and none of this shows.
 - [ ] Turn the phone sideways: the picture fills the screen with the same
       controls.
 - [ ] No strip of grey under the player.
+
+## No zooming (Nov 29)
+
+- [ ] iPhone and iPad: pinching with two fingers does not zoom, anywhere
+      (home, a title, the player, the profile picker).
+- [ ] Double tapping does not zoom. In the player a double tap on the left
+      or right still skips 10 seconds.
+- [ ] Tapping a text box (search, sign in, a PIN) does not zoom the page in.
+- [ ] Rows still swipe sideways, pages still scroll, and the seek bar still
+      drags.
