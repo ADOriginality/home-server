@@ -3,8 +3,11 @@ import { errorMessage } from "../api";
 import { TitleCard } from "../Cards";
 import {
   browse,
+  browseNow,
   fetchGenres,
   fetchMyList,
+  genresNow,
+  myListNow,
   type BrowseParams,
   type Title,
 } from "../catalog";
@@ -38,8 +41,10 @@ function Grid({ titles, wide = false }: { titles: Title[]; wide?: boolean }) {
 }
 
 function useBrowse(params: BrowseParams, enabled = true) {
-  const [titles, setTitles] = useState<Title[] | null>(null);
-  const [total, setTotal] = useState(0);
+  // What this list showed last time appears at once; a fresh copy follows.
+  const [remembered] = useState(() => (enabled ? browseNow({ ...params, page: 1 }) : undefined));
+  const [titles, setTitles] = useState<Title[] | null>(remembered?.titles ?? null);
+  const [total, setTotal] = useState(remembered?.total ?? 0);
   const [page, setPage] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const key = JSON.stringify(params);
@@ -52,6 +57,11 @@ function useBrowse(params: BrowseParams, enabled = true) {
     }
     let live = true;
     setPage(1);
+    const before = browseNow({ ...params, page: 1 });
+    if (before) {
+      setTitles(before.titles);
+      setTotal(before.total);
+    }
     browse({ ...params, page: 1 }).then(
       (r) => {
         if (!live) return;
@@ -88,14 +98,14 @@ function useBrowse(params: BrowseParams, enabled = true) {
         loading.current = false;
       });
   };
-  return { titles, total, error, more };
+  return { titles, total, error, more, remembered: !!remembered };
 }
 
 const headings = { movie: "Movies", show: "Shows", video: "Videos" };
 
 export function BrowsePage({ kind }: { kind: "movie" | "show" | "video" }) {
   const user = useUser();
-  const [genres, setGenres] = useState<string[]>([]);
+  const [genres, setGenres] = useState<string[]>(() => genresNow(kind) ?? []);
   const [genre, setGenreState] = useState(() =>
     kind === "video"
       ? (new URLSearchParams(location.search).get("category") ?? "")
@@ -115,7 +125,7 @@ export function BrowsePage({ kind }: { kind: "movie" | "show" | "video" }) {
   useEffect(() => {
     fetchGenres(kind).then(setGenres, () => undefined);
   }, [kind]);
-  const { titles, total, error, more } = useBrowse({
+  const { titles, total, error, more, remembered } = useBrowse({
     kind,
     genre,
     sort,
@@ -125,7 +135,7 @@ export function BrowsePage({ kind }: { kind: "movie" | "show" | "video" }) {
   const grouped = kind === "video" && !genre && genres.length > 0;
 
   return (
-    <div className="gutter pt-20 pb-16 sm:pt-24">
+    <div className={`gutter page-top pb-16 ${remembered ? "no-enter" : ""}`}>
       <div className="mb-6 flex flex-wrap items-center gap-2 sm:gap-3">
         <h1 className="w-full text-2xl font-bold sm:mr-auto sm:w-auto sm:text-3xl">
           {headings[kind]}
@@ -234,7 +244,7 @@ export function SearchPage() {
   const { titles, error } = useBrowse({ q }, q.length > 0);
 
   return (
-    <div className="gutter pt-20 pb-16 sm:pt-24">
+    <div className="gutter page-top pb-16">
       <input
         ref={input}
         type="search"
@@ -304,13 +314,14 @@ function EmptyHelp({
 }
 
 export function MyListPage() {
-  const [titles, setTitles] = useState<Title[] | null>(null);
+  const [remembered] = useState(() => myListNow() ?? null);
+  const [titles, setTitles] = useState<Title[] | null>(remembered);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     fetchMyList().then(setTitles, (e) => setError(errorMessage(e)));
   }, []);
   return (
-    <div className="gutter pt-20 pb-16 sm:pt-24">
+    <div className={`gutter page-top pb-16 ${remembered ? "no-enter" : ""}`}>
       <h1 className="mb-6 text-2xl font-bold sm:text-3xl">My List</h1>
       {error && <p className="text-red-400">{error}</p>}
       {titles && titles.length === 0 && (

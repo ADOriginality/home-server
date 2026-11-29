@@ -494,3 +494,34 @@ Look and motion
 - [ ] "+ My List" shows a short "Added to My List" message.
 - [ ] Phone settings, Reduce Motion on: no intro fly through, no banner
       rotation, pages switch without animation.
+
+## Updates from the Admin page (Nov 29)
+
+One time first: make the GitHub repository public (Settings, Danger Zone,
+Change visibility), and put this build's DriveFlix.exe on the drive by hand.
+Builds before this one cannot update themselves.
+
+- [ ] Admin shows an Updates card with "You have the latest version".
+- [ ] After the next release: Check now shows the new build number, its
+      size and the list of changes. Nothing installs by itself.
+- [ ] Update now: progress shows, DriveFlix restarts, the page reloads by
+      itself within about a minute and Server status shows the new version.
+- [ ] You are still signed in, and the tray icon is back.
+- [ ] DriveFlix.exe.old sits next to DriveFlix.exe on the drive afterwards.
+- [ ] Windows SmartScreen or antivirus does not block the restart. If it
+      does, tell Claude what the message said.
+- [ ] Over Tailscale from the phone: the same button works.
+- [ ] Unplug the internet and press Check now: a plain message, no crash.
+
+## Phone smoothness (Nov 29, from the screen recording)
+
+- [ ] iPhone, opened from the home screen icon: the titles "Shows", "Movies"
+      and "Videos" sit clearly below the DriveFlix logo, not under it.
+- [ ] Home, then Movies, then Home again: Home is there at once with its
+      pictures, no grey fade and no empty boxes.
+- [ ] First visit to a page: pictures fade in softly instead of popping.
+- [ ] Tapping a poster cross fades to the title page; no huge zoomed picture.
+- [ ] A title with a long description shows four lines and "Read more";
+      Play is visible without scrolling.
+- [ ] Scrolling Home and long episode lists feels smooth.
+- [ ] Switch to a kids profile: nothing from the adult profile flashes up.

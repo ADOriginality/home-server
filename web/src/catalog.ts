@@ -1,4 +1,5 @@
 import { get, post, request } from "./api";
+import { keep, recall } from "./cache";
 
 export interface Title {
   id: number;
@@ -119,7 +120,8 @@ export interface Playback {
   time_left_s?: number;
 }
 
-export const fetchMyList = () => get<{ titles: Title[] }>("/api/v1/mylist").then((r) => r.titles);
+export const fetchMyList = () => keep("mylist", get<{ titles: Title[] }>("/api/v1/mylist").then((r) => r.titles));
+export const myListNow = () => recall<Title[]>("mylist");
 
 export interface BrowseParams {
   kind?: string;
@@ -131,18 +133,35 @@ export interface BrowseParams {
   limit?: number;
 }
 
-export const fetchHome = () => get<Home>("/api/v1/home");
+export const fetchHome = () => keep("home", get<Home>("/api/v1/home"));
+/** The home page as it was last time, if this profile has opened it. */
+export const homeNow = () => recall<Home>("home");
 /** Genres of movies and shows, or with kind "video" the Videos categories. */
-export const fetchGenres = (kind = "") => get<{ genres: string[] }>(`/api/v1/genres${kind ? `?kind=${kind}` : ""}`).then((r) => r.genres);
-export const fetchTitle = (id: number) => get<TitleDetail>(`/api/v1/titles/${id}`);
+export const fetchGenres = (kind = "") => keep(`genres:${kind}`, get<{ genres: string[] }>(`/api/v1/genres${kind ? `?kind=${kind}` : ""}`).then((r) => r.genres));
+export const genresNow = (kind = "") => recall<string[]>(`genres:${kind}`);
+export const fetchTitle = (id: number) => keep(`title:${id}`, get<TitleDetail>(`/api/v1/titles/${id}`));
+export const titleNow = (id: number) => recall<TitleDetail>(`title:${id}`);
 
-export function browse(p: BrowseParams) {
+export interface BrowseResult {
+  titles: Title[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+function browseQuery(p: BrowseParams) {
   const q = new URLSearchParams();
   Object.entries(p).forEach(([k, v]) => {
     if (v !== undefined && v !== "") q.set(k, String(v));
   });
-  return get<{ titles: Title[]; total: number; page: number; page_size: number }>(`/api/v1/titles?${q}`);
+  return q.toString();
 }
+
+export function browse(p: BrowseParams) {
+  const q = browseQuery(p);
+  return keep(`browse:${q}`, get<BrowseResult>(`/api/v1/titles?${q}`));
+}
+export const browseNow = (p: BrowseParams) => recall<BrowseResult>(`browse:${browseQuery(p)}`);
 
 export const fetchPlayback = (fileId: number, caps: string) =>
   get<Playback>(`/api/v1/media/${fileId}/playback?caps=${encodeURIComponent(caps)}`);

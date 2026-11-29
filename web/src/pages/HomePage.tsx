@@ -1,28 +1,33 @@
 import { useEffect, useState } from "react";
 import { errorMessage } from "../api";
 import { ContinueCard, PlayIcon, Row, TileSkeletons, TitleCard, WideArt } from "../Cards";
-import { clearProgress, fetchHome, wideArt, type Home, type Title } from "../catalog";
+import { clearProgress, fetchHome, homeNow, wideArt, type Home, type Title } from "../catalog";
 import { Link, pageReady } from "../router";
 import { useUser } from "../userContext";
 
 export default function HomePage() {
-  const [home, setHome] = useState<Home | null>(null);
+  // Coming back to Home shows it as it was at once (no fade, no empty
+  // boxes) while a fresh copy loads behind it.
+  const [remembered] = useState(() => homeNow() ?? null);
+  const [home, setHome] = useState<Home | null>(remembered);
   const [error, setError] = useState<string | null>(null);
   const user = useUser();
   useEffect(() => {
+    if (remembered) requestAnimationFrame(pageReady);
     fetchHome().then(
       (h) => {
         setHome(h);
         requestAnimationFrame(pageReady);
       },
-      (e) => setError(errorMessage(e)),
+      (e) => !remembered && setError(errorMessage(e)),
     );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (error) return <p className="gutter pt-24 text-red-400">{error}</p>;
+  if (error) return <p className="gutter page-top text-red-400">{error}</p>;
   if (!home) {
     return (
-      <div className="pt-24">
+      <div className="page-top">
         <Row title="Loading">
           <TileSkeletons />
         </Row>
@@ -31,7 +36,7 @@ export default function HomePage() {
   }
   if (home.rows.length === 0 && user?.kids) {
     return (
-      <div className="gutter mx-auto max-w-xl pt-32 text-center">
+      <div className="gutter mx-auto max-w-xl page-top-lg text-center">
         <h1 className="mb-3 text-3xl font-black">Nothing to watch yet</h1>
         <p className="text-lg text-zinc-300">Ask a grown up to add some shows for you!</p>
       </div>
@@ -39,7 +44,7 @@ export default function HomePage() {
   }
   if (home.rows.length === 0) {
     return (
-      <div className="gutter mx-auto max-w-xl pt-32 text-center text-zinc-400">
+      <div className="gutter mx-auto max-w-xl page-top-lg text-center text-zinc-400">
         <h1 className="mb-3 text-2xl font-bold text-zinc-100">Nothing here yet</h1>
         Movies go in <code className="text-zinc-200">Media\Movies</code>, shows in <code className="text-zinc-200">Media\Shows</code> and other videos in{" "}
         <code className="text-zinc-200">Media\Videos</code> on the drive. They appear here after the next scan.
@@ -51,8 +56,8 @@ export default function HomePage() {
   const hero = heroes[0];
 
   return (
-    <div className="pb-16">
-      {hero ? <HeroCarousel titles={heroes} /> : <div className="h-24" />}
+    <div className={`pb-16 ${remembered ? "no-enter" : ""}`}>
+      {hero ? <HeroCarousel titles={heroes} /> : <div className="page-top" />}
       <div className={hero ? "relative z-10 -mt-[12vw] sm:-mt-[8vw] lg:-mt-[6vw]" : ""}>
         {home.rows.map((row) => (
           <Row key={row.id} title={row.title}>

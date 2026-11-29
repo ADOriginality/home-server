@@ -41,9 +41,10 @@ export function navigate(to: string, opts: { replace?: boolean; plain?: boolean 
     (document as VTDocument).startViewTransition!(async () => {
       flushSync(go);
       // Hold the old picture a moment while the new page loads its data.
+      // Kept short: a tap must feel answered at once, above all on a phone.
       await new Promise<void>((resolve) => {
         readyWaiter = resolve;
-        window.setTimeout(resolve, 280);
+        window.setTimeout(resolve, 140);
       });
     });
   } catch {
@@ -60,7 +61,9 @@ export function markTransitionArt(el: HTMLElement | null) {
     x.style.removeProperty("view-transition-name");
     x.removeAttribute("data-vt-art");
   });
-  if (el && canAnimatePages()) {
+  // Only where the title page shows the same poster (wide screens). On a
+  // phone the poster would stretch into a different, wide picture.
+  if (el && canAnimatePages() && window.matchMedia?.("(min-width: 1024px)").matches) {
     el.style.setProperty("view-transition-name", "art");
     el.setAttribute("data-vt-art", "");
   }

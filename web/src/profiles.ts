@@ -1,3 +1,4 @@
+import { forgetAll } from "./cache";
 import { del, get, patch, post } from "./api";
 
 /** One person watching under an account. */
@@ -99,7 +100,7 @@ export const updateProfile = (
   patch<ProfilesState>(`/api/v1/profiles/${id}`, p);
 export const deleteProfile = (id: number) => del<ProfilesState>(`/api/v1/profiles/${id}`);
 export const selectProfile = (id: number, secret: { pin?: string; password?: string } = {}) =>
-  post<ProfilesState>(`/api/v1/profiles/${id}/select`, secret);
+  post<ProfilesState>(`/api/v1/profiles/${id}/select`, secret).finally(forgetAll);
 
 /** Avatar colors (hues) a profile can pick from. */
 export const PALETTE = [210, 18, 172, 45, 280, 340, 140, 196];

@@ -1,3 +1,4 @@
+import { forgetAll } from "./cache";
 import { get, post } from "./api";
 import type { Profile } from "./profiles";
 
@@ -39,10 +40,10 @@ export interface Attempt {
 
 export const fetchStatus = () => get<AuthStatus>("/api/v1/auth/status");
 export const login = (username: string, password: string, remember: boolean) =>
-  post<{ user: User }>("/api/v1/auth/login", { username, password, remember });
+  post<{ user: User }>("/api/v1/auth/login", { username, password, remember }).finally(forgetAll);
 export const setup = (username: string, password: string) =>
   post<{ user: User }>("/api/v1/auth/setup", { username, password, remember: true });
-export const logout = () => post<void>("/api/v1/auth/logout");
+export const logout = () => post<void>("/api/v1/auth/logout").finally(forgetAll);
 export const changePassword = (current_password: string, new_password: string) =>
   post<void>("/api/v1/auth/password", { current_password, new_password });
 
