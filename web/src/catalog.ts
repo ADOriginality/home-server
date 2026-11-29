@@ -189,6 +189,15 @@ export function saveProgress(fileId: number, position_s: number, duration_s: num
   return request<{ completed: boolean; time_left_s?: number }>("PUT", `/api/v1/progress/${fileId}`, { position_s, duration_s });
 }
 
+/**
+ * A video's name without the number its file starts with ("001 - Dovetails"
+ * is shown as "Dovetails"); the list already numbers each row.
+ */
+export function tidyVideoName(name: string): string {
+  const m = /^\s*#?\d{1,3}\s*[-–.)_:]\s*(\S.*)$/.exec(name);
+  return m ? m[1] : name;
+}
+
 /** The best wide picture for a title: TMDB backdrop, else a frame grab. */
 export function wideArt(t: { backdrop_url?: string; thumb_url?: string }): string | undefined {
   return t.backdrop_url ?? t.thumb_url;
@@ -201,3 +210,21 @@ export function placeholderHue(id: number): number {
 
 /** Removes a title from Continue Watching for this profile. */
 export const clearProgress = (titleId: number) => request<void>("DELETE", `/api/v1/progress/title/${titleId}`);
+
+/**
+ * Quietly loads the tab pages in the background after the app opens, so
+ * the first tap on Shows, Movies, Videos or My List is instant as well.
+ */
+export function warmPages() {
+  const quiet = () => undefined;
+  for (const kind of ["show", "movie", "video"]) {
+    if (!browseNow(browseDefaults(kind))) void browse(browseDefaults(kind)).catch(quiet);
+    if (!genresNow(kind)) void fetchGenres(kind).catch(quiet);
+  }
+  if (!myListNow()) void fetchMyList().catch(quiet);
+}
+
+/** What a tab asks for when first opened (no filters). */
+export function browseDefaults(kind: string): BrowseParams {
+  return { kind, genre: "", sort: "name", watched: "", limit: kind === "video" ? 200 : undefined, page: 1 };
+}

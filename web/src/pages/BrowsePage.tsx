@@ -14,7 +14,7 @@ import {
 import { useUser } from "../userContext";
 
 const select =
-  "min-h-11 min-w-0 flex-1 rounded-full border border-white/15 bg-white/10 px-4 text-sm text-zinc-100 backdrop-blur-xl hover:bg-white/15 sm:flex-none";
+  "min-h-11 min-w-0 flex-1 truncate rounded-full border border-white/15 bg-white/10 pr-7 pl-3.5 text-[0.82rem] text-zinc-100 hover:bg-white/15 sm:flex-none sm:pr-8 sm:pl-4 sm:text-sm";
 
 /** Posters for movies and shows, wide tiles for videos. */
 function Grid({ titles, wide = false }: { titles: Title[]; wide?: boolean }) {
@@ -115,7 +115,7 @@ export function BrowsePage({ kind }: { kind: "movie" | "show" | "video" }) {
     setGenreState(g);
     if (kind === "video")
       history.replaceState(
-        null,
+        history.state,
         "",
         g ? `/videos?category=${encodeURIComponent(g)}` : "/videos",
       );
@@ -136,16 +136,17 @@ export function BrowsePage({ kind }: { kind: "movie" | "show" | "video" }) {
 
   return (
     <div className={`gutter page-top pb-16 ${remembered ? "no-enter" : ""}`}>
-      <div className="mb-6 flex flex-wrap items-center gap-2 sm:gap-3">
+      <div className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-3">
         <h1 className="w-full text-2xl font-bold sm:mr-auto sm:w-auto sm:text-3xl">
           {headings[kind]}
         </h1>
+        <div className="filters w-[calc(100%+2*var(--gutter))] sm:w-auto">
         {kind !== "video" && (
           <select
             aria-label="Genre"
             value={genre}
             onChange={(e) => setGenre(e.target.value)}
-            className={select}
+            className={`${select} grow-[1.3]`}
           >
             <option value="">All genres</option>
             {genres.map((g) => (
@@ -159,9 +160,9 @@ export function BrowsePage({ kind }: { kind: "movie" | "show" | "video" }) {
               aria-label="Watched"
               value={watched}
               onChange={(e) => setWatched(e.target.value)}
-              className={select}
+              className={`${select} grow-[1.2]`}
             >
-              <option value="">All</option>
+              <option value="">Show all</option>
               <option value="unwatched">Unwatched</option>
               <option value="watched">Watched</option>
             </select>
@@ -169,15 +170,16 @@ export function BrowsePage({ kind }: { kind: "movie" | "show" | "video" }) {
               aria-label="Sort"
               value={sort}
               onChange={(e) => setSort(e.target.value)}
-              className={select}
+              className={`${select} grow-[0.9]`}
             >
               <option value="name">A to Z</option>
-              <option value="added">Recently added</option>
+              <option value="added">Newest</option>
               <option value="year">Year</option>
               <option value="rating">Rating</option>
             </select>
           </>
         )}
+        </div>
       </div>
       {error && <p className="text-red-400">{error}</p>}
       {titles && titles.length === 0 && (genre || watched) && (
@@ -232,7 +234,7 @@ export function SearchPage() {
     const id = window.setTimeout(() => {
       setQ(text.trim());
       history.replaceState(
-        null,
+        history.state,
         "",
         text.trim()
           ? `/search?q=${encodeURIComponent(text.trim())}`
