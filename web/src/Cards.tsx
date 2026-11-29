@@ -139,7 +139,7 @@ function WideCard({ title }: { title: Title }) {
         <WideArt src={art} id={title.id} name={title.name} />
         {art && (
           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-2.5 pt-8 pb-2">
-            <div className="truncate text-sm font-semibold text-white drop-shadow sm:text-base">{title.name}</div>
+            <div className="line-clamp-2 text-sm leading-tight font-semibold text-white drop-shadow sm:text-base">{title.name}</div>
           </div>
         )}
       </div>
@@ -173,7 +173,7 @@ export function ContinueCard({ item, onRemove }: { item: ContinueItem; onRemove?
             <ProgressBar value={fraction(item.position_s, item.duration_s)} />
           </div>
         </div>
-        <div className="mt-1.5 truncate px-0.5 text-sm text-zinc-200">{item.label}</div>
+        <div className="mt-1.5 line-clamp-2 px-0.5 text-sm leading-snug text-zinc-200">{item.label}</div>
       </Link>
       {onRemove && (
         <button

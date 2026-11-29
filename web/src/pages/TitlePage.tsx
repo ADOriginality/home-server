@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { errorMessage } from "../api";
 import { PlayIcon, ProgressBar, WideArt } from "../Cards";
-import { fetchTitle, titleNow, setInList, setKidsOverride, setWatched, wideArt, type Episode, type TitleDetail } from "../catalog";
+import { fetchTitle, tidyVideoName, titleNow, setInList, setKidsOverride, setWatched, wideArt, type Episode, type TitleDetail } from "../catalog";
 import DownloadButton from "../DownloadButton";
 import FixMatch from "../FixMatch";
 import { toast } from "../toast";
@@ -68,7 +68,10 @@ export default function TitlePage({ id }: { id: number }) {
   const isVideos = t.section === "videos";
   const unit = isVideos ? "video" : "episode";
   const videoCount = seasons.reduce((n, s) => n + s.episodes.length, 0);
-  const short = (label: string) => label.replace(t.name + (t.section === "videos" ? ": " : " "), "");
+  const short = (label: string) => {
+    const rest = label.replace(t.name + (t.section === "videos" ? ": " : " "), "");
+    return t.section === "videos" ? tidyVideoName(rest) : rest;
+  };
   const playLabel = t.play
     ? t.play.resume
       ? t.kind === "show"
@@ -242,7 +245,7 @@ export default function TitlePage({ id }: { id: number }) {
                     <WideArt src={f.thumb_url} id={f.id} name={name} />
                     <PlayOverlay />
                   </div>
-                  <div className="mt-1.5 truncate text-sm text-zinc-300">{name}</div>
+                  <div className="mt-1.5 line-clamp-2 text-sm leading-snug text-zinc-300">{name}</div>
                 </Link>
               );
             })}
@@ -270,32 +273,43 @@ function EpisodeRow({ ep, titleId, fallbackArt, unit }: { ep: Episode; titleId: 
   const p = file.progress;
   const label = ep.number_end > ep.number ? `${ep.number}-${ep.number_end}` : `${ep.number}`;
   const minutes = file.duration_s ? Math.round(file.duration_s / 60) : 0;
+  const name = (unit === "video" && ep.name ? tidyVideoName(ep.name) : ep.name) || `${Unit} ${label}`;
   return (
-    <li className="flex items-center gap-3 sm:gap-5">
-      <span className="hidden w-8 shrink-0 text-center text-2xl text-zinc-500 sm:block">{label}</span>
-      <Link to={`/watch/${file.id}`} className="group flex min-w-0 flex-1 items-center gap-3 rounded-md py-4 sm:gap-5">
-        <div className="relative aspect-video w-32 shrink-0 overflow-hidden rounded-md bg-zinc-900 sm:w-44 lg:w-56">
-          <WideArt src={ep.still_url ?? file.thumb_url ?? fallbackArt} id={titleId * 1000 + ep.id} name={`${Unit} ${label}`} />
-          <PlayOverlay />
-          <div className="absolute inset-x-0 bottom-0">
-            <ProgressBar value={p?.completed ? 1 : fraction(p?.position_s, p?.duration_s || file.duration_s)} />
+    <li className="py-3 sm:py-0">
+      <div className="flex items-center gap-3 sm:gap-5">
+        <span className="hidden w-8 shrink-0 text-center text-2xl text-zinc-500 sm:block">{label}</span>
+        <Link to={`/watch/${file.id}`} className="group flex min-w-0 flex-1 items-center gap-3 rounded-md sm:gap-5 sm:py-4">
+          <div className="relative aspect-video w-32 shrink-0 overflow-hidden rounded-lg bg-zinc-900 sm:w-44 lg:w-56">
+            <WideArt src={ep.still_url ?? file.thumb_url ?? fallbackArt} id={titleId * 1000 + ep.id} name={`${Unit} ${label}`} />
+            <PlayOverlay />
+            <div className="absolute inset-x-0 bottom-0">
+              <ProgressBar value={p?.completed ? 1 : fraction(p?.position_s, p?.duration_s || file.duration_s)} />
+            </div>
           </div>
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-baseline justify-between gap-3">
-            <h3 className="truncate font-semibold text-zinc-100 sm:text-lg">
-              <span className="sm:hidden">{label}. </span>
-              {ep.name || `${Unit} ${label}`}
-            </h3>
-            {minutes > 0 && <span className="shrink-0 text-sm text-zinc-400">{minutes}m</span>}
+          <div className="min-w-0 flex-1">
+            {/* On a phone the whole name shows (up to three lines); the
+                length sits on its own small line under it. */}
+            <div className="flex items-baseline justify-between gap-3">
+              <h3 className="line-clamp-3 text-[0.95rem] leading-snug font-semibold text-zinc-100 sm:line-clamp-1 sm:text-lg">
+                <span className="sm:hidden">{label}. </span>
+                {name}
+              </h3>
+              {minutes > 0 && <span className="hidden shrink-0 text-sm text-zinc-400 sm:block">{minutes}m</span>}
+            </div>
+            <p className="mt-1 flex gap-2 text-xs text-zinc-400 sm:hidden">
+              {minutes > 0 && <span>{minutes} min</span>}
+              {p?.completed && <span>Watched</span>}
+            </p>
+            {p?.completed && <span className="hidden text-xs text-zinc-500 sm:inline">Watched</span>}
+            {ep.overview && <p className="mt-1 hidden text-sm text-zinc-400 sm:line-clamp-3 sm:[display:-webkit-box]">{ep.overview}</p>}
           </div>
-          {p?.completed && <span className="text-xs text-zinc-500">Watched</span>}
-          {ep.overview && <p className="mt-1 line-clamp-2 text-sm text-zinc-400 sm:line-clamp-3">{ep.overview}</p>}
+        </Link>
+        <div className="shrink-0">
+          <DownloadButton fileId={file.id} label={ep.name ? (unit === "video" ? ep.name : `Episode ${label}: ${ep.name}`) : `${Unit} ${label}`} compact />
         </div>
-      </Link>
-      <div className="shrink-0">
-        <DownloadButton fileId={file.id} label={ep.name ? (unit === "video" ? ep.name : `Episode ${label}: ${ep.name}`) : `${Unit} ${label}`} compact />
       </div>
+      {/* Phone: the description gets the full width under the picture. */}
+      {ep.overview && <p className="mt-2 line-clamp-2 text-sm leading-snug text-zinc-400 sm:hidden">{ep.overview}</p>}
     </li>
   );
 }

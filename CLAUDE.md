@@ -48,8 +48,11 @@ Full spec: docs/LAUNCH.md. Read it before starting any phase.
 - Streaming (internal/api/streaming.go): 1 MB read ahead from the drive,
   pacing for viewers away from home, and a 20 second memory of checked
   stream links that any non GET request clears.
-- Page changes use the View Transitions API when the browser has it
-  (web/src/router.tsx); every animation honors prefers-reduced-motion.
+- Page changes (web/src/router.tsx): phones animate only <main> (.page-move,
+  direction from pageMotion) so the bars never move; wide screens with a
+  mouse use the View Transitions API (poster grows into the title page).
+  Back restores the scroll position with no animation. Every animation
+  honors prefers-reduced-motion.
 - A scan never deletes entries under a folder it could not read.
 - Updates (internal/update, cmd/driveflix/update.go): the admin presses
   Update now; the EXE downloads DriveFlix.exe from the latest GitHub release,

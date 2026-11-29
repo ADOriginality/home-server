@@ -525,3 +525,22 @@ Builds before this one cannot update themselves.
       Play is visible without scrolling.
 - [ ] Scrolling Home and long episode lists feels smooth.
 - [ ] Switch to a kids profile: nothing from the adult profile flashes up.
+
+## Phone polish, second pass (Nov 29)
+
+Check Admin, Server status first: the version must be build 59 or newer. If
+it is older, the drive still has an old DriveFlix.exe and none of this shows.
+
+- [ ] Tapping Home, Shows, Movies, Videos, My List: only the page glides in
+      from the side of the tab you tapped. The DriveFlix bar at the top and
+      the tab bar at the bottom do not move, flicker or double.
+- [ ] The first tap on Shows or Movies after opening already has posters.
+- [ ] Open a title, then go back (button or edge swipe): you are back at the
+      same scroll position, with no second animation after the swipe.
+- [ ] Episode lists: the whole episode name shows (up to three lines), the
+      length is under it, and the description runs the full width below.
+- [ ] Video collections: names no longer repeat their file number.
+- [ ] Scroll any page: words passing under the top bar and the tab bar are
+      not readable through them.
+- [ ] Shows and Movies: the three pickers read "All genres", "Show all" and
+      "A to Z" with nothing cut off.

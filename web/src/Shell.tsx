@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { User } from "./auth";
 import Avatar from "./Avatar";
 import { Toasts } from "./toast";
+import { warmPages } from "./catalog";
 import { Link, useLocation } from "./router";
 
 export default function Shell({
@@ -29,6 +30,11 @@ export default function Shell({
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
   useEffect(() => setMenu(false), [path]);
+  // Shortly after opening, load the other tabs quietly so they open at once.
+  useEffect(() => {
+    const id = window.setTimeout(warmPages, 1200);
+    return () => window.clearTimeout(id);
+  }, [user.id, user.kids]);
   const menuBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!menu) return;
@@ -51,7 +57,7 @@ export default function Shell({
     <div className={`ambient min-h-dvh text-zinc-100 ${kids ? "kids" : ""}`}>
       <header
         className={`fixed inset-x-0 top-0 z-40 pt-[env(safe-area-inset-top)] transition-[background,box-shadow] duration-500 ${
-          solid ? "bg-(--page-bg)/40 shadow-[0_10px_30px_-12px_rgb(0_0_0/0.6)] backdrop-blur-xl backdrop-saturate-150" : "bg-gradient-to-b from-black/70 via-black/30 to-transparent"
+          solid ? "bg-(--page-bg)/90 shadow-[0_10px_30px_-12px_rgb(0_0_0/0.6)] backdrop-blur-2xl backdrop-saturate-150" : "bg-gradient-to-b from-black/70 via-black/30 to-transparent"
         }`}
       >
         <nav className="gutter flex h-16 items-center gap-3 sm:h-20 sm:gap-6">
@@ -123,7 +129,7 @@ export default function Shell({
           </div>
         </nav>
       </header>
-      <main key={path} className="page-fallback pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-0">
+      <main key={path} className="page-move pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-0">
         {children}
       </main>
       <BottomTabs tabs={tabs} activeIndex={activeIndex} kids={kids} />
@@ -178,7 +184,7 @@ const icons: Record<string, string> = {
 function BottomTabs({ tabs, activeIndex, kids }: { tabs: [string, string][]; activeIndex: number; kids: boolean }) {
   return (
     <nav aria-label="Sections" className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 sm:hidden">
-      <div className="glass-strong relative flex rounded-[1.75rem] p-1.5">
+      <div className="glass-strong tabbar relative flex rounded-[1.75rem] p-1.5">
         {activeIndex >= 0 && (
           <span
             aria-hidden="true"
