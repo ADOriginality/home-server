@@ -44,6 +44,9 @@ type LibraryConfig struct {
 type DataSaverConfig struct {
 	// Copies turns the background copy maker on (the default).
 	Copies bool `yaml:"copies"`
+	// RemoteOnly gives viewers away from home the data saver copy only,
+	// so a full quality stream never uses the home upload or mobile data.
+	RemoteOnly bool `yaml:"remote_only"`
 }
 
 type TMDBConfig struct {

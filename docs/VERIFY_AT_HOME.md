@@ -426,3 +426,71 @@ logins keep working as kids profiles.
 - [ ] Continue Watching and My List are separate for each profile.
 - [ ] On the kids profile, typing /admin in the address bar shows nothing
       useful (admin is refused).
+
+## Polish and robustness pass (Nov 29)
+
+Player
+- [ ] PC: clicking the picture pauses and plays; Ctrl+F still opens the
+      browser's find box; Esc closes the player menus.
+- [ ] Phone: double tap the right side skips 10 seconds, the left side
+      goes back; a single tap shows or hides the controls.
+- [ ] Start an episode in full screen and let it end: the next episode
+      plays and full screen stays on.
+- [ ] After three episodes in a row without touching anything, "Still
+      watching?" appears and nothing more is downloaded.
+- [ ] Gear, Sleep timer, 15 minutes: playback stops by itself.
+- [ ] Phone lock screen (and Bluetooth headphones): play, pause and skip
+      buttons work and show the title.
+- [ ] iPhone with the app added to the home screen: the header and the
+      player buttons are not hidden under the notch or home bar.
+
+Kids and profiles
+- [ ] Give the kids profile a 30 minute daily limit, watch on it: a
+      "minutes left" note appears near the end and then "That is all for
+      today". Manage profiles, edit, "Give more time today" works.
+- [ ] Manage profiles, edit a profile, Show: lists what it watched.
+- [ ] From the kids profile, switching to any other profile asks for the
+      account password. Six wrong PINs in a row lock the PIN for 5 minutes.
+- [ ] Delete a kids profile while a tablet is on it: that tablet is signed
+      out.
+
+Hosting
+- [ ] Account, Signed in devices: shows your phone and PC; Sign out works.
+- [ ] Admin: Library size line, and "Back up now" updates Last backup.
+- [ ] Settings, "Away from home, always use the data saver copy": on
+      mobile data the player has no Full quality choice.
+- [ ] While someone is watching, Settings shows data saver copies
+      "waiting while someone is watching".
+- [ ] Unplug safety: with DriveFlix running, rename Media\Movies to
+      something else, press Scan now, rename it back, Scan now again:
+      nothing is lost (watch progress and kids choices are still there).
+- [ ] Turn on airplane mode after one visit: DriveFlix still opens to the
+      Downloads page, and comes back by itself when the connection returns.
+
+## Several viewers, visuals and motion (Nov 29, second pass)
+
+Several people at once (the part that could not be measured without the
+real drive and internet line)
+- [ ] Three or four devices playing different movies at home at the same
+      time: no stutter, and the drive does not sound like it is working
+      hard (streams now read the drive in 1 MB chunks).
+- [ ] Two phones on mobile data watching at once: both play without long
+      pauses. Streams away from home are sent about 3 times faster than
+      they play (after a 12 second head start), so one viewer cannot use
+      the whole upload.
+- [ ] Away from home, skip to the middle of a movie: it starts within a
+      few seconds.
+
+Look and motion
+- [ ] Chrome, Edge, Safari: tapping a poster grows it into the title
+      page; moving between Home, Shows and Movies cross fades. Firefox
+      simply switches pages (that is expected).
+- [ ] Home banner changes every 9 seconds, stops while the mouse is over
+      it, and the small bars pick a title.
+- [ ] PC: pointing at a poster shows its name, rating and year.
+- [ ] Rows lower on Home rise into place as you scroll to them.
+- [ ] Player seek bar: red for watched, lighter for loaded, and the time
+      shows above the pointer.
+- [ ] "+ My List" shows a short "Added to My List" message.
+- [ ] Phone settings, Reduce Motion on: no intro fly through, no banner
+      rotation, pages switch without animation.

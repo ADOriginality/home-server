@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -28,7 +29,7 @@ func idParam(r *http.Request, name string) (int64, bool) {
 func (d Deps) home(w http.ResponseWriter, r *http.Request) {
 	h, err := d.Library.HomeScreen(r.Context(), CurrentViewer(r.Context()))
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -54,7 +55,7 @@ func (d Deps) browse(w http.ResponseWriter, r *http.Request) {
 	bq.Offset = (page - 1) * bq.Limit
 	list, total, err := d.Library.Browse(r.Context(), CurrentViewer(r.Context()), bq)
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"titles": list, "total": total, "page": page, "page_size": bq.Limit})
@@ -68,7 +69,7 @@ func (d Deps) genres(w http.ResponseWriter, r *http.Request) {
 	}
 	g, err := d.Library.Genres(r.Context(), CurrentViewer(r.Context()), kind)
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"genres": g})
@@ -87,7 +88,7 @@ func (d Deps) userTitle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	if !u.IsAdmin() {
@@ -140,6 +141,11 @@ type playbackOut struct {
 	// AtHome is true on this PC or the home network, where data does not
 	// matter; away (Tailscale or the internet) the player saves data.
 	AtHome bool `json:"at_home"`
+	// SaverOnly means full quality is turned off away from home.
+	SaverOnly bool `json:"saver_only,omitempty"`
+	// TimeLeftS is a kids profile's remaining screen time today, when it
+	// has a daily limit.
+	TimeLeftS *int `json:"time_left_s,omitempty"`
 	// PictureSubtitles counts DVD style image subtitles that browsers
 	// cannot show (convert them to .srt to use them).
 	PictureSubtitles int `json:"picture_subtitles,omitempty"`
@@ -178,13 +184,16 @@ func (d Deps) playback(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
 		return
 	}
+	if d.timeUp(w, r, v) {
+		return
+	}
 	pf, err := d.Library.GetPlayFile(r.Context(), id)
 	if errors.Is(err, library.ErrNotFound) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
 		return
 	}
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	dec := stream.Decide(stream.File{RelPath: pf.RelPath, VideoCodec: pf.VideoCodec, AudioCodecs: pf.AudioCodecs},
@@ -216,6 +225,13 @@ func (d Deps) playback(w http.ResponseWriter, r *http.Request) {
 		if out.URL == "" && out.SaverURL != "" {
 			out.Mode = stream.Direct
 		}
+		// The admin can keep full quality off the internet connection.
+		if !out.AtHome && d.Saver != nil && d.Saver.RemoteOnly.Load() {
+			out.URL, out.OriginalMBh, out.SaverOnly = out.SaverURL, out.SaverMBh, true
+			if !cp.Original {
+				out.MimeType = "video/mp4"
+			}
+		}
 	}
 	if prog, err := d.Library.ProgressFor(r.Context(), v.Profile); err == nil {
 		if p, ok := prog[pf.ID]; ok && !p.Completed && p.PositionS > 30 {
@@ -243,6 +259,10 @@ func (d Deps) playback(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Subtitles = append(out.Subtitles, subtitleOut{ID: "e" + strconv.Itoa(st.Index), Label: label,
 			Language: st.Language, Forced: st.Forced, URL: fmt.Sprintf("/api/v1/subs/%d/e%d.vtt", pf.ID, st.Index)})
+	}
+	if left, limited := d.timeLeft(r, v); limited {
+		n := int(left)
+		out.TimeLeftS = &n
 	}
 	if next, err := d.Library.NextFile(r.Context(), pf.ID); err == nil && next > 0 && !d.kidsBlocked(r, v, next) {
 		if np, err := d.Library.GetPlayFile(r.Context(), next); err == nil {
@@ -289,27 +309,69 @@ func (d Deps) streamFile(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, "bad_request", "invalid file id")
 		return
 	}
+	// The data saver copy when asked for, and always away from home when
+	// the admin has turned full quality off there.
+	home := atHome(r)
+	saver := r.URL.Query().Get("q") == "saver" || (d.Saver != nil && d.Saver.RemoteOnly.Load() && !home)
+	key := fmt.Sprintf("%s|%d|%t", r.URL.Query().Get("t"), id, saver)
+	g, cached := d.streams.get(key, time.Now())
+	if !cached {
+		var keep bool
+		if g, keep, ok = d.grantStream(w, r, id, saver); !ok {
+			return
+		}
+		if keep {
+			d.streams.put(key, g)
+		}
+	}
+	// Away from home, send only a few times faster than the video plays.
+	var pace float64
+	if !home {
+		pace = g.durationS
+	}
+	if !d.sendFile(w, r, g.abs, g.contentType, "", pace) && cached {
+		d.streams.drop(key) // the file moved: check again next time
+	}
+}
+
+// grantStream does the full checks for a stream link: the signature, the
+// account, kids rules and screen time. keep is false when the answer must
+// not be remembered (a profile with a daily time limit).
+func (d Deps) grantStream(w http.ResponseWriter, r *http.Request, id int64, saver bool) (g streamGrant, keep, ok bool) {
 	_, v, err := d.verifyMediaToken(r, fmt.Sprintf("stream:%d", id))
 	if err != nil {
 		WriteError(w, http.StatusForbidden, "bad_token", err.Error())
-		return
+		return g, false, false
 	}
 	if d.kidsBlocked(r, v, id) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
-		return
+		return g, false, false
+	}
+	// Out of screen time: the video stops loading too.
+	if d.timeUp(w, r, v) {
+		return g, false, false
 	}
 	pf, err := d.Library.GetPlayFile(r.Context(), id)
 	if err != nil {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
-		return
+		return g, false, false
 	}
-	if r.URL.Query().Get("q") == "saver" {
-		if cp, ok := d.Library.SaverCopy(r.Context(), id); ok && !cp.Original {
-			d.serveFile(w, r, cp.Abs, "video/mp4", "")
-			return
+	g = streamGrant{durationS: pf.DurationS, at: time.Now()}
+	if saver {
+		if cp, found := d.Library.SaverCopy(r.Context(), id); found && !cp.Original {
+			g.abs, g.contentType = cp.Abs, "video/mp4"
 		}
 	}
-	d.serveMedia(w, r, pf, "")
+	if g.abs == "" {
+		abs, err := d.mediaPath(pf.RelPath)
+		if err != nil {
+			WriteError(w, http.StatusForbidden, "forbidden", "path not allowed")
+			return g, false, false
+		}
+		g.abs, g.contentType = abs, stream.ContentType(pf.RelPath)
+	}
+	_, limited := d.timeLeft(r, v)
+	return g, !limited, true
 }
 
 // atHome reports whether a request comes from this PC or the home
@@ -336,23 +398,37 @@ func (d Deps) serveMedia(w http.ResponseWriter, r *http.Request, pf library.Play
 // serveFile sends a file with Range support. abs must already be checked
 // to be inside Media or data.
 func (d Deps) serveFile(w http.ResponseWriter, r *http.Request, abs, contentType, attachment string) {
+	d.sendFile(w, r, abs, contentType, attachment, 0)
+}
+
+// sendFile is serveFile with pacing: paceDurationS > 0 sends the file only
+// a few times faster than a video of that length plays. It reports whether
+// the file could be opened.
+func (d Deps) sendFile(w http.ResponseWriter, r *http.Request, abs, contentType, attachment string, paceDurationS float64) bool {
 	f, err := os.Open(abs)
 	if err != nil {
 		WriteError(w, http.StatusNotFound, "not_found", "the file is missing from the drive")
-		return
+		return false
 	}
 	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil || fi.IsDir() {
 		WriteError(w, http.StatusNotFound, "not_found", "the file is missing from the drive")
-		return
+		return false
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "private, max-age=3600")
 	if attachment != "" {
 		w.Header().Set("Content-Disposition", contentDisposition(attachment))
 	}
-	http.ServeContent(w, r, filepath.Base(abs), fi.ModTime(), f)
+	if rate, burst := paceRate(fi.Size(), paceDurationS); rate > 0 {
+		w = newPacedWriter(w, r.Context(), rate, burst)
+	}
+	// Big reads keep a USB drive from seeking between several viewers.
+	ra := newReadAhead(f, fi.Size())
+	defer ra.release()
+	http.ServeContent(w, r, filepath.Base(abs), fi.ModTime(), ra)
+	return true
 }
 
 // contentDisposition builds an attachment header safe for any file name.
@@ -429,10 +505,12 @@ func (d Deps) subtitles(w http.ResponseWriter, r *http.Request) {
 		if _, err := os.Stat(d.Paths.Tool("ffmpeg")); err == nil {
 			ffmpeg = d.Paths.Tool("ffmpeg")
 		}
-		cache := filepath.Join(d.Paths.Subtitles, fmt.Sprintf("%d-%d.vtt", pf.ID, n))
+		// Size and date in the name: a replaced video gets fresh subtitles.
+		cache := filepath.Join(d.Paths.Subtitles, fmt.Sprintf("%d-%d-%d-%d.vtt", pf.ID, n, pf.Size, pf.MTime))
 		vtt, err = stream.ExtractVTT(r.Context(), ffmpeg, abs, n, cache)
 		if err != nil {
-			WriteError(w, http.StatusInternalServerError, "subtitle", err.Error())
+			d.logWarn("could not read subtitles from the video", "file", pf.RelPath, "track", n, "err", err)
+			WriteError(w, http.StatusInternalServerError, "subtitle", "These subtitles could not be read from the video.")
 			return
 		}
 	default:
@@ -462,16 +540,21 @@ func (d Deps) saveProgress(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
 		return
 	}
+	_ = d.Library.TrackWatching(r.Context(), v.Profile, time.Now())
 	done, err := d.Library.SaveProgress(r.Context(), v.Profile, id, body.PositionS, body.DurationS)
 	if errors.Is(err, library.ErrNotFound) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
 		return
 	}
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"completed": done})
+	out := map[string]any{"completed": done}
+	if left, limited := d.timeLeft(r, v); limited {
+		out["time_left_s"] = int(left)
+	}
+	WriteJSON(w, http.StatusOK, out)
 }
 
 func (d Deps) setWatched(w http.ResponseWriter, r *http.Request) {
@@ -497,7 +580,7 @@ func (d Deps) setWatched(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusNotFound, "not_found", "nothing to mark")
 			return
 		}
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -522,7 +605,7 @@ func (d Deps) setInList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -557,7 +640,7 @@ func (d Deps) setKidsRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -566,9 +649,23 @@ func (d Deps) setKidsRule(w http.ResponseWriter, r *http.Request) {
 func (d Deps) myList(w http.ResponseWriter, r *http.Request) {
 	list, err := d.Library.MyList(r.Context(), CurrentViewer(r.Context()))
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	WriteJSON(w, http.StatusOK, map[string]any{"titles": list})
+}
+
+// clearProgress removes a title from the viewer's Continue Watching.
+func (d Deps) clearProgress(w http.ResponseWriter, r *http.Request) {
+	id, ok := idParam(r, "id")
+	if !ok {
+		WriteError(w, http.StatusBadRequest, "bad_request", "invalid title id")
+		return
+	}
+	if err := d.Library.ClearProgress(r.Context(), CurrentViewer(r.Context()).Profile, id); err != nil {
+		d.internalError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

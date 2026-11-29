@@ -22,6 +22,7 @@ type settingsOut struct {
 	VideosFolder  string `json:"videos_folder"`
 	// SaverCopies turns background data saver copies on or off.
 	SaverCopies bool                 `json:"saver_copies"`
+	SaverRemote bool                 `json:"saver_remote_only"`
 	Saver       *library.SaverStatus `json:"saver,omitempty"`
 	// RestartNeeded is true when a saved setting only applies after
 	// DriveFlix is restarted.
@@ -41,7 +42,8 @@ func (d Deps) settings() (settingsOut, error) {
 		return settingsOut{}, err
 	}
 	out := settingsOut{BindLAN: c.Server.BindLAN, RescanMinutes: c.Library.RescanMinutes, Port: c.Server.Port,
-		VideosFolder: strings.ReplaceAll(c.Library.Videos, "/", `\`), SaverCopies: c.DataSaver.Copies}
+		VideosFolder: strings.ReplaceAll(c.Library.Videos, "/", `\`), SaverCopies: c.DataSaver.Copies,
+		SaverRemote: c.DataSaver.RemoteOnly}
 	if d.Saver != nil {
 		st := d.Saver.Status(context.Background())
 		out.Saver = &st
@@ -63,7 +65,7 @@ func (d Deps) settings() (settingsOut, error) {
 func (d Deps) getSettings(w http.ResponseWriter, r *http.Request) {
 	out, err := d.settings()
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -78,6 +80,7 @@ func (d Deps) updateSettings(w http.ResponseWriter, r *http.Request) {
 		BindLAN       *bool   `json:"bind_lan"`
 		RescanMinutes *int    `json:"rescan_minutes"`
 		SaverCopies   *bool   `json:"saver_copies"`
+		SaverRemote   *bool   `json:"saver_remote_only"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -107,9 +110,12 @@ func (d Deps) updateSettings(w http.ResponseWriter, r *http.Request) {
 		if body.SaverCopies != nil {
 			c.DataSaver.Copies = *body.SaverCopies
 		}
+		if body.SaverRemote != nil {
+			c.DataSaver.RemoteOnly = *body.SaverRemote
+		}
 	})
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	if body.TMDBKey != nil && d.Metadata != nil && d.Metadata.Client != nil {
@@ -120,10 +126,13 @@ func (d Deps) updateSettings(w http.ResponseWriter, r *http.Request) {
 				ctx = context.Background()
 			}
 			if _, err := d.Metadata.StartJob(ctx); err != nil && !errors.Is(err, metadata.ErrBusy) {
-				WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+				d.internalError(w, r, err)
 				return
 			}
 		}
+	}
+	if body.SaverRemote != nil && d.Saver != nil {
+		d.Saver.RemoteOnly.Store(*body.SaverRemote)
 	}
 	if body.SaverCopies != nil && d.Saver != nil {
 		d.Saver.Off.Store(!*body.SaverCopies)
@@ -151,7 +160,7 @@ func (d Deps) deleteSaverCopies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := d.Saver.DeleteAll(r.Context()); err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	d.getSettings(w, r)

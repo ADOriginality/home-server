@@ -109,6 +109,10 @@ body {
 .glass-pill {
   border-radius: 9999px;
 }
+/* Menus over a bright moving picture need a darker pane to stay readable. */
+.glass-menu {
+  background: linear-gradient(135deg, rgb(26 26 32 / 0.93), rgb(12 12 16 / 0.9));
+}
 /* The specular rim: a light edge that is brighter at the top left. */
 .glass::before,
 .glass-strong::before,
@@ -366,4 +370,209 @@ body {
     transform: none;
     filter: none;
   }
+}
+
+/* ---------------------- Page to page transitions --------------------- */
+/* Supported browsers cross fade between pages; the tapped poster ("art")
+   grows into the title page. Others simply switch. */
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root) {
+    animation: vt-out 220ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+  ::view-transition-new(root) {
+    animation: vt-in 340ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  ::view-transition-group(art) {
+    animation-duration: 420ms;
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  ::view-transition-old(art),
+  ::view-transition-new(art) {
+    height: 100%;
+    width: 100%;
+    object-fit: cover;
+    border-radius: 0.75rem;
+  }
+}
+@keyframes vt-out {
+  to {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+@keyframes vt-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.vt-art-wide {
+  view-transition-name: art;
+}
+@media (min-width: 1024px) {
+  .vt-art-wide.has-poster {
+    view-transition-name: none;
+  }
+  .vt-art-poster {
+    view-transition-name: art;
+  }
+}
+
+/* ------------------------------ Hero -------------------------------- */
+@keyframes hero-in {
+  from {
+    opacity: 0.25;
+  }
+}
+.hero-in {
+  animation: hero-in 900ms ease-out both;
+}
+@keyframes hero-progress {
+  from {
+    width: 0;
+  }
+  to {
+    width: 100%;
+  }
+}
+.hero-progress {
+  animation: hero-progress 9s linear both;
+}
+
+/* -------------------------- Loading shimmer -------------------------- */
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+.shimmer {
+  background: linear-gradient(100deg, rgb(255 255 255 / 0.05) 30%, rgb(255 255 255 / 0.13) 50%, rgb(255 255 255 / 0.05) 70%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+/* Rows below the fold rise into place as they scroll into view, and are
+   skipped by the browser entirely until they are near the screen. */
+.reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 600ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    transform 600ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.reveal.is-in {
+  opacity: 1;
+  transform: none;
+}
+.row-lazy {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
+}
+
+/* Fallback page animation where page transitions are not supported. */
+@supports not (view-transition-name: none) {
+  .page-fallback {
+    animation: page-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+}
+
+/* A small pop when something is added (My List). */
+@keyframes pop {
+  40% {
+    transform: scale(1.18);
+  }
+}
+.pop {
+  animation: pop 360ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Toast messages rise from the bottom. */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 16px);
+  }
+}
+.toast {
+  animation: toast-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-in,
+  .hero-progress,
+  .shimmer,
+  .pop,
+  .toast {
+    animation: none !important;
+  }
+  .reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+
+/* ------------------------- Player seek bar --------------------------- */
+/* Red for what has played, light for what is loaded, dim for the rest. */
+.scrub {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  --track: linear-gradient(
+    to right,
+    #e50914 0 var(--played, 0%),
+    rgb(255 255 255 / 0.55) var(--played, 0%) max(var(--played, 0%), var(--buffered, 0%)),
+    rgb(255 255 255 / 0.22) max(var(--played, 0%), var(--buffered, 0%)) 100%
+  );
+}
+.scrub::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 9999px;
+  background: var(--track);
+  transition: height 150ms;
+}
+.scrub::-moz-range-track {
+  height: 5px;
+  border-radius: 9999px;
+  background: var(--track);
+}
+.scrub:hover::-webkit-slider-runnable-track,
+.scrub:active::-webkit-slider-runnable-track {
+  height: 8px;
+}
+.scrub::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -5.5px;
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow:
+    0 0 0 4px rgb(229 9 20 / 0.35),
+    0 2px 6px rgb(0 0 0 / 0.6);
+  transition: transform 150ms;
+}
+.scrub:hover::-webkit-slider-thumb,
+.scrub:active::-webkit-slider-thumb {
+  margin-top: -4px;
+  transform: scale(1.25);
+}
+.scrub::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow: 0 0 0 4px rgb(229 9 20 / 0.35);
+}
+.scrub:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 4px;
+  border-radius: 9999px;
+}
+.kids .scrub::-webkit-slider-thumb {
+  width: 22px;
+  height: 22px;
+  margin-top: -8.5px;
 }

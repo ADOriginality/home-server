@@ -40,6 +40,7 @@ func (d Deps) adminStatus(w http.ResponseWriter, r *http.Request) {
 		out["remote"] = d.Remote.Status()
 	}
 	if d.Library != nil {
+		out["storage"] = d.Library.Storage(r.Context())
 		rows, err := d.DB.QueryContext(r.Context(), `SELECT p.name, w.media_file_id, w.updated_at
 			FROM watch_progress w JOIN profiles p ON p.id = w.profile_id
 			WHERE w.updated_at >= ? ORDER BY w.updated_at DESC LIMIT 10`,
@@ -107,4 +108,13 @@ func (d Deps) shutdown(w http.ResponseWriter, r *http.Request) {
 		f.Flush()
 	}
 	go d.Shutdown("unplug")
+}
+
+// backupNow copies the database to data/backups right away.
+func (d Deps) backupNow(w http.ResponseWriter, r *http.Request) {
+	if _, err := d.DB.Backup(r.Context(), d.Paths.Backups, time.Now()); err != nil {
+		WriteError(w, http.StatusInternalServerError, "backup", "The backup could not be written: "+err.Error())
+		return
+	}
+	d.adminStatus(w, r)
 }

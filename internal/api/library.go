@@ -11,7 +11,7 @@ import (
 func (d Deps) librarySummary(w http.ResponseWriter, r *http.Request) {
 	sum, err := d.Library.Summary(r.Context())
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	sum.TMDBConfigured = d.Metadata != nil && d.Metadata.Enabled()
@@ -31,7 +31,7 @@ func (d Deps) startScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	WriteJSON(w, http.StatusAccepted, map[string]any{"job_id": id})
@@ -40,7 +40,7 @@ func (d Deps) startScan(w http.ResponseWriter, r *http.Request) {
 func (d Deps) listJobs(w http.ResponseWriter, r *http.Request) {
 	jobs, err := d.Library.RecentJobs(r.Context(), 50)
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"jobs": jobs})

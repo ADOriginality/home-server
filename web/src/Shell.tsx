@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { User } from "./auth";
 import Avatar from "./Avatar";
+import { Toasts } from "./toast";
 import { Link, useLocation } from "./router";
 
 export default function Shell({
@@ -28,6 +29,20 @@ export default function Shell({
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
   useEffect(() => setMenu(false), [path]);
+  const menuBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMenu(false);
+    const onDown = (e: PointerEvent) => {
+      if (menuBox.current && !menuBox.current.contains(e.target as Node)) setMenu(false);
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onDown);
+    };
+  }, [menu]);
 
   const tabs = sections(kids);
   const activeIndex = tabs.findIndex(([to]) => (to === "/" ? path === "/" : path.startsWith(to)));
@@ -35,7 +50,7 @@ export default function Shell({
   return (
     <div className={`ambient min-h-dvh text-zinc-100 ${kids ? "kids" : ""}`}>
       <header
-        className={`fixed inset-x-0 top-0 z-40 transition-[background,box-shadow] duration-500 ${
+        className={`fixed inset-x-0 top-0 z-40 pt-[env(safe-area-inset-top)] transition-[background,box-shadow] duration-500 ${
           solid ? "bg-(--page-bg)/40 shadow-[0_10px_30px_-12px_rgb(0_0_0/0.6)] backdrop-blur-xl backdrop-saturate-150" : "bg-gradient-to-b from-black/70 via-black/30 to-transparent"
         }`}
       >
@@ -79,8 +94,8 @@ export default function Shell({
               <path d="M20 20l-3.5-3.5" />
             </svg>
           </Link>
-          <div className="relative shrink-0">
-            <button type="button" onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Account menu" className="press flex rounded-xl">
+          <div ref={menuBox} className="relative shrink-0">
+            <button type="button" onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Account menu" className="press flex size-11 items-center justify-center rounded-xl">
               <Avatar name={who} kids={kids} color={color} size="sm" />
             </button>
             {menu && (
@@ -94,10 +109,10 @@ export default function Shell({
                 </div>
                 <MenuButton onClick={() => onSwitch("pick")}>Switch profile</MenuButton>
                 {!kids && <MenuButton onClick={() => onSwitch("manage")}>Manage profiles</MenuButton>}
-                {user.role === "admin" && !kids && <MenuLink to="/admin">Admin</MenuLink>}
-                <MenuLink to="/downloads">Downloads</MenuLink>
-                {!kids && <MenuLink to="/account">Account</MenuLink>}
-                <MenuLink to="/about">About</MenuLink>
+                {user.role === "admin" && !kids && <MenuLink to="/admin" onClick={() => setMenu(false)}>Admin</MenuLink>}
+                <MenuLink to="/downloads" onClick={() => setMenu(false)}>Downloads</MenuLink>
+                {!kids && <MenuLink to="/account" onClick={() => setMenu(false)}>Account</MenuLink>}
+                <MenuLink to="/about" onClick={() => setMenu(false)}>About</MenuLink>
                 {!kids && (
                   <button type="button" onClick={onSignOut} className="block w-full border-t border-white/10 px-4 py-3 text-left text-zinc-400 hover:bg-white/10">
                     Sign out of this device
@@ -108,10 +123,11 @@ export default function Shell({
           </div>
         </nav>
       </header>
-      <main key={path} className="page-in pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-0">
+      <main key={path} className="page-fallback pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-0">
         {children}
       </main>
       <BottomTabs tabs={tabs} activeIndex={activeIndex} kids={kids} />
+      <Toasts />
     </div>
   );
 }
@@ -142,9 +158,9 @@ function MenuButton({ onClick, children }: { onClick: () => void; children: Reac
   );
 }
 
-function MenuLink({ to, children }: { to: string; children: ReactNode }) {
+function MenuLink({ to, children, onClick }: { to: string; children: ReactNode; onClick?: () => void }) {
   return (
-    <Link to={to} className="block px-4 py-3 hover:bg-white/10">
+    <Link to={to} onClick={onClick} className="block px-4 py-3 hover:bg-white/10">
       {children}
     </Link>
   );

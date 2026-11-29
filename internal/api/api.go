@@ -5,8 +5,11 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -27,9 +30,12 @@ type Deps struct {
 	Library  *library.Scanner
 	Metadata *metadata.Worker
 	Saver    *library.SaverCopier // data saver copies; may be nil
-	Auth     *auth.Service
-	Signer   *auth.Signer
-	Remote   RemoteControl
+	Log      *slog.Logger         // may be nil
+	// streams remembers checked stream links for a few seconds (set by Router).
+	streams *streamCache
+	Auth    *auth.Service
+	Signer  *auth.Signer
+	Remote  RemoteControl
 	// Config is the configuration DriveFlix started with; settings saved
 	// later that only apply after a restart are compared against it.
 	Config config.Config
@@ -50,7 +56,18 @@ type Deps struct {
 // role. Every state changing call needs X-Requested-With (CSRF guard,
 // together with SameSite=Strict cookies).
 func Router(d Deps) http.Handler {
+	d.streams = newStreamCache()
 	r := chi.NewRouter()
+	// Any change (profiles, kids rules, settings, a scan) drops remembered
+	// stream links, so new rules apply to the very next request.
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !strings.Contains(r.URL.Path, "/progress/") {
+				d.streams.Clear()
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	})
@@ -79,14 +96,18 @@ func Router(d Deps) http.Handler {
 		r.Patch("/profiles/{id}", d.updateProfile)
 		r.Delete("/profiles/{id}", d.deleteProfile)
 		r.Post("/profiles/{id}/select", d.selectProfile)
+		r.Get("/auth/devices", d.listDevices)
+		r.Delete("/auth/devices/{id}", d.signOutDevice)
 		if d.Library != nil {
-			r.Get("/images/{kind}/{id}", d.serveImage)
+			r.Get("/profiles/{id}/history", d.profileHistory)
+			r.Post("/profiles/{id}/screen-time/reset", d.resetScreenTime)
 		}
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(requireUser)
 		r.Use(d.requireProfile)
 		if d.Library != nil {
+			r.Get("/images/{kind}/{id}", d.serveImage)
 			r.Get("/home", d.home)
 			r.Get("/titles", d.browse)
 			r.Get("/genres", d.genres)
@@ -99,6 +120,7 @@ func Router(d Deps) http.Handler {
 			r.Get("/media/{id}/playback", d.playback)
 			r.Get("/subs/{id}/{track}", d.subtitles)
 			r.Put("/progress/{id}", d.saveProgress)
+			r.Delete("/progress/title/{id}", d.clearProgress)
 			r.Get("/media/{id}/download-link", d.downloadLink)
 		}
 	})
@@ -122,6 +144,7 @@ func Router(d Deps) http.Handler {
 		r.Get("/settings", d.getSettings)
 		r.Patch("/settings", d.updateSettings)
 		r.Post("/saver/delete", d.deleteSaverCopies)
+		r.Post("/backup", d.backupNow)
 		r.Get("/logs", d.adminLogs)
 		r.Post("/shutdown", d.shutdown)
 		if d.Remote != nil {
@@ -192,4 +215,21 @@ func WriteError(w http.ResponseWriter, status int, code, message string) {
 	WriteJSON(w, status, map[string]any{
 		"error": map[string]string{"code": code, "message": message},
 	})
+}
+
+// logWarn writes to the app log when one is set up.
+func (d Deps) logWarn(msg string, args ...any) {
+	if d.Log != nil {
+		d.Log.Warn(msg, args...)
+	}
+}
+
+// internalError logs the real problem and tells the browser only that
+// something went wrong, so file paths and database details stay private.
+func (d Deps) internalError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, context.Canceled) {
+		return // the viewer went away
+	}
+	d.logWarn("request failed", "path", r.URL.Path, "err", err)
+	WriteError(w, http.StatusInternalServerError, "internal", "Something went wrong on the server. Try again; the log in Admin has the details.")
 }

@@ -57,12 +57,21 @@ func (s *Scanner) SetWatched(ctx context.Context, profileID, titleID, fileID int
 	q := `SELECT id FROM media_files WHERE is_extra = 0 AND title_id = ?`
 	arg := titleID
 	if fileID > 0 {
-		q, arg = `SELECT id FROM media_files WHERE id = ?`, fileID
+		// The file must belong to the title that was checked.
+		rows, err := s.DB.QueryContext(ctx, `SELECT id FROM media_files WHERE id = ? AND title_id = ?`, fileID, titleID)
+		if err != nil {
+			return err
+		}
+		return s.markWatched(ctx, profileID, rows, watched)
 	}
 	rows, err := s.DB.QueryContext(ctx, q, arg)
 	if err != nil {
 		return err
 	}
+	return s.markWatched(ctx, profileID, rows, watched)
+}
+
+func (s *Scanner) markWatched(ctx context.Context, profileID int64, rows *sql.Rows, watched bool) error {
 	var ids []int64
 	for rows.Next() {
 		var id int64
@@ -109,6 +118,7 @@ type PlayFile struct {
 	BackdropURL string          `json:"backdrop_url,omitempty"`
 	ThumbURL    string          `json:"thumb_url,omitempty"`
 	Size        int64           `json:"size"`
+	MTime       int64           `json:"-"`
 }
 
 // Label is a short human description, e.g. "The Office S2 E3: The Dundies".
@@ -154,6 +164,7 @@ func (s *Scanner) GetPlayFile(ctx context.Context, fileID int64) (PlayFile, erro
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrNotFound
 	}
+	p.MTime = mtime
 	if err != nil {
 		return p, err
 	}

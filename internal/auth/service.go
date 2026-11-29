@@ -96,6 +96,10 @@ type Service struct {
 	mu      sync.Mutex
 	breaker time.Time // logins disabled until
 	auditMu sync.Mutex
+	// loginMu makes sign ins take turns, so wrong passwords sent at the
+	// same moment are each counted toward the lockout.
+	loginMu sync.Mutex
+	guard   guard // PIN and in app password tries
 }
 
 // NewService returns a Service with the default limits.
@@ -227,6 +231,8 @@ type LoginRequest struct {
 
 // Login checks credentials and returns a new session token.
 func (s *Service) Login(ctx context.Context, req LoginRequest) (string, User, error) {
+	s.loginMu.Lock()
+	defer s.loginMu.Unlock()
 	now := s.now()
 	username := strings.TrimSpace(req.Username)
 
@@ -492,9 +498,14 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, current, nex
 		Scan(&hash, &username); err != nil {
 		return err
 	}
+	key := fmt.Sprintf("pw:%d", userID)
+	if err := s.guard.begin(key, s.now()); err != nil {
+		return err
+	}
 	if !VerifyPassword(hash, current) {
 		return ErrInvalidCredentials
 	}
+	s.guard.ok(key)
 	if err := s.setPassword(ctx, userID, username, next); err != nil {
 		return err
 	}

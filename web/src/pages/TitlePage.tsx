@@ -4,9 +4,10 @@ import { PlayIcon, ProgressBar, WideArt } from "../Cards";
 import { fetchTitle, setInList, setKidsOverride, setWatched, wideArt, type Episode, type TitleDetail } from "../catalog";
 import DownloadButton from "../DownloadButton";
 import FixMatch from "../FixMatch";
+import { toast } from "../toast";
 import { useUser } from "../userContext";
 import { formatTime, fraction } from "../player";
-import { Link, navigate } from "../router";
+import { Link, navigate, pageReady } from "../router";
 
 export default function TitlePage({ id }: { id: number }) {
   const [t, setT] = useState<TitleDetail | null>(null);
@@ -19,6 +20,8 @@ export default function TitlePage({ id }: { id: number }) {
       (d) => {
         setT(d);
         setError(null);
+        // Let the page transition finish with the real page in place.
+        requestAnimationFrame(pageReady);
         if (new URLSearchParams(location.search).get("play") === "1" && d.play) {
           navigate(`/watch/${d.play.file_id}`, { replace: true });
         }
@@ -31,7 +34,18 @@ export default function TitlePage({ id }: { id: number }) {
   }, [id]);
 
   if (error) return <p className="gutter pt-24 text-red-400">{error}</p>;
-  if (!t) return <div className="h-[60vh] animate-pulse bg-zinc-900" />;
+  if (!t) {
+    return (
+      <div aria-busy="true">
+        <div className="shimmer h-[70svh] w-full sm:h-[78vh]" />
+        <div className="gutter mt-6 space-y-3">
+          <div className="shimmer h-8 w-56 rounded-lg" />
+          <div className="shimmer h-24 w-full rounded-xl" />
+          <div className="shimmer h-24 w-full rounded-xl" />
+        </div>
+      </div>
+    );
+  }
 
   const seasons = t.seasons;
   const current = seasons.find((s) => s.number === season) ?? seasons.find((s) => s.number > 0) ?? seasons[0];
@@ -41,7 +55,14 @@ export default function TitlePage({ id }: { id: number }) {
   const art = t.backdrop_url ?? firstThumb;
   const runtime = t.runtime_min ? `${Math.floor(t.runtime_min / 60) ? `${Math.floor(t.runtime_min / 60)}h ` : ""}${t.runtime_min % 60}m` : "";
   const toggleWatched = () => void setWatched(t.id, !t.watched).then(load, (e) => setError(errorMessage(e)));
-  const toggleList = () => void setInList(t.id, !t.in_list).then(load, (e) => setError(errorMessage(e)));
+  const toggleList = () =>
+    void setInList(t.id, !t.in_list).then(
+      () => {
+        toast(t.in_list ? "Removed from My List" : "Added to My List");
+        return load();
+      },
+      (e) => setError(errorMessage(e)),
+    );
   const isVideos = t.section === "videos";
   const unit = isVideos ? "video" : "episode";
   const videoCount = seasons.reduce((n, s) => n + s.episodes.length, 0);
@@ -59,8 +80,10 @@ export default function TitlePage({ id }: { id: number }) {
   return (
     <div className="pb-16">
       <section className="relative min-h-[70svh] w-full overflow-hidden sm:min-h-[78vh]">
-        <div className="kenburns absolute inset-0">
-          <WideArt src={art} id={t.id} name="" eager />
+        <div className={`vt-art-wide absolute inset-0 ${t.poster_url ? "has-poster" : ""}`}>
+          <div className="kenburns size-full">
+            <WideArt src={art} id={t.id} name="" eager />
+          </div>
         </div>
         <div className="absolute inset-0 bg-gradient-to-t from-(--page-bg) via-(--page-bg)/55 to-black/20" />
         <div className="absolute inset-0 hidden bg-gradient-to-r from-black/85 via-black/40 to-transparent md:block" />
@@ -68,7 +91,7 @@ export default function TitlePage({ id }: { id: number }) {
         <div className="gutter relative flex min-h-[70svh] items-end pt-28 pb-8 sm:min-h-[78vh] sm:pb-12">
           <div className="flex items-end gap-8">
             {t.poster_url && (
-              <img src={t.poster_url} alt="" className="hidden aspect-[2/3] w-48 shrink-0 rounded-md shadow-2xl ring-1 ring-white/10 lg:block xl:w-56" />
+              <img src={t.poster_url} alt="" className="vt-art-poster hidden aspect-[2/3] w-48 shrink-0 rounded-md shadow-2xl ring-1 ring-white/10 lg:block xl:w-56" />
             )}
             <div className="max-w-2xl">
               <h1 className="text-[clamp(2rem,5.5vw,4.5rem)] leading-[1.05] font-black tracking-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.6)]">{t.name}</h1>
@@ -114,7 +137,8 @@ export default function TitlePage({ id }: { id: number }) {
                   className="flex min-h-11 items-center gap-2 glass-pill press px-5 font-semibold hover:bg-white/20"
                 >
                   <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
-                    {t.watched ? <path d="M5 12l5 5L20 7" /> : <path d="M12 5v14M5 12h14" />}
+                    <circle cx="12" cy="12" r="9" strokeWidth="2" />
+                    {t.watched && <path className="pop origin-center" style={{ transformBox: "fill-box" }} d="M8 12.5l2.8 2.8L16 9.5" />}
                   </svg>
                   {t.watched ? "Watched" : "Mark watched"}
                 </button>
@@ -125,7 +149,7 @@ export default function TitlePage({ id }: { id: number }) {
                   className="flex min-h-11 items-center gap-2 glass-pill press px-5 font-semibold hover:bg-white/20"
                 >
                   <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
-                    {t.in_list ? <path d="M5 12l5 5L20 7" /> : <path d="M12 5v14M5 12h14" />}
+                    {t.in_list ? <path className="pop origin-center" style={{ transformBox: "fill-box" }} d="M5 12l5 5L20 7" /> : <path d="M12 5v14M5 12h14" />}
                   </svg>
                   My List
                 </button>

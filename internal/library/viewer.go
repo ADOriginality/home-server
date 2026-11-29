@@ -13,6 +13,8 @@ type Viewer struct {
 	Account  int64  // kids rules for titles belong to the account
 	Kids     bool   // a kids profile
 	Maturity string // for kids profiles: little, kids, older or teen
+	// DailyMinutes is a kids profile's screen time limit (0 = none).
+	DailyMinutes int
 }
 
 // Maturity levels for kids profiles, from youngest up. Each includes the
@@ -119,4 +121,27 @@ func (s *Scanner) SetKidsRule(ctx context.Context, account, titleID int64, rule 
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO kids_titles (user_id, title_id, rule) VALUES (?, ?, ?)
 		ON CONFLICT (user_id, title_id) DO UPDATE SET rule = excluded.rule`, account, titleID, rule)
 	return err
+}
+
+// KidSafeImage reports whether a viewer may see an image (a title's poster
+// or backdrop, an episode's still, a file's frame grab). Always true for
+// grown up profiles.
+func (s *Scanner) KidSafeImage(ctx context.Context, v Viewer, kind string, id int64) bool {
+	if !v.Kids {
+		return true
+	}
+	var q string
+	switch kind {
+	case "poster", "backdrop":
+		q = `SELECT ` + v.filter() + ` FROM titles t WHERE t.id = ?`
+	case "still":
+		q = `SELECT ` + v.filter() + ` FROM episodes e JOIN seasons se ON se.id = e.season_id
+			JOIN titles t ON t.id = se.title_id WHERE e.id = ?`
+	case "thumb":
+		q = `SELECT ` + v.filter() + ` FROM media_files m JOIN titles t ON t.id = m.title_id WHERE m.id = ?`
+	default:
+		return false
+	}
+	var ok bool
+	return s.DB.QueryRowContext(ctx, q, id).Scan(&ok) == nil && ok
 }

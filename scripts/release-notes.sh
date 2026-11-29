@@ -17,7 +17,7 @@ count=0
 while read -r sha; do
   [ -z "$sha" ] && continue
   count=$((count + 1))
-  echo "### $(git log -1 --format=%s "$sha")"
+  echo "### $(git log -1 --format=%s "$sha" | sed "s/ *\[skip ci\]//")"
   body=$(git log -1 --format=%b "$sha" | grep -v -E '^(Co-Authored-By|Claude-Session|Signed-off-by):' || true)
   # Trim leading and trailing blank lines.
   body=$(printf '%s\n' "$body" | sed -e '/./,$!d' | sed -e ':a' -e '/^\n*$/{$d;N;ba' -e '}')

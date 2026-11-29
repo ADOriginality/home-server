@@ -49,7 +49,9 @@ export function detectCaps(canPlay: CanPlay, nativeHLS: boolean, mse: boolean): 
 /** Keyboard shortcuts in the player. */
 export type PlayerAction = "toggle" | "back10" | "fwd10" | "volUp" | "volDown" | "fullscreen" | "mute" | "captions" | null;
 
-export function keyAction(key: string): PlayerAction {
+export function keyAction(key: string, mods: { ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean } = {}): PlayerAction {
+  // Leave browser shortcuts (Ctrl+F, Cmd+L...) alone.
+  if (mods.ctrlKey || mods.metaKey || mods.altKey) return null;
   switch (key) {
     case " ":
     case "k":
@@ -87,12 +89,14 @@ export interface PlayerPrefs {
   subtitles: string;
   /** Picture quality: auto saves data away from home. */
   quality: Quality;
+  /** Play the next episode automatically when one ends. */
+  autoplay: boolean;
 }
 
 export type Quality = "auto" | "original" | "saver";
 
 const PREFS_KEY = "driveflix.player";
-export const defaultPrefs: PlayerPrefs = { volume: 1, muted: false, subtitles: "off", quality: "auto" };
+export const defaultPrefs: PlayerPrefs = { volume: 1, muted: false, subtitles: "off", quality: "auto", autoplay: true };
 
 export function loadPrefs(store: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): PlayerPrefs {
   try {
@@ -100,7 +104,7 @@ export function loadPrefs(store: Pick<Storage, "getItem"> | undefined = globalTh
     if (!raw || typeof raw !== "object") return { ...defaultPrefs };
     const volume = typeof raw.volume === "number" && raw.volume >= 0 && raw.volume <= 1 ? raw.volume : 1;
     const quality: Quality = raw.quality === "original" || raw.quality === "saver" ? raw.quality : "auto";
-    return { volume, muted: raw.muted === true, subtitles: typeof raw.subtitles === "string" ? raw.subtitles : "off", quality };
+    return { volume, muted: raw.muted === true, subtitles: typeof raw.subtitles === "string" ? raw.subtitles : "off", quality, autoplay: raw.autoplay !== false };
   } catch {
     return { ...defaultPrefs };
   }
@@ -154,3 +158,36 @@ export function pickSource(
   const saver = quality === "saver" || (quality === "auto" && (!pb.at_home || !!net.saveData || net.type === "cellular"));
   return saver ? { url: pb.saver_url, saver: true } : { url: pb.url, saver: false };
 }
+
+/** After this many episodes in a row with no touch, ask before playing more. */
+export const STILL_WATCHING_AFTER = 3;
+
+/**
+ * What to do when a video ends: play the next one, ask "Still watching?",
+ * or stop (no next video, autoplay off, or the sleep timer said so).
+ */
+export function onEndedAction(o: { hasNext: boolean; autoplay: boolean; autoCount: number; sleepAtEnd: boolean }): "next" | "ask" | "stop" {
+  if (!o.hasNext || !o.autoplay || o.sleepAtEnd) return "stop";
+  return o.autoCount >= STILL_WATCHING_AFTER ? "ask" : "next";
+}
+
+/** Where a resume jump should land: never past the end of the video. */
+export function clampSeek(target: number, duration: number): number {
+  if (!(duration > 0)) return target;
+  return Math.max(0, Math.min(target, duration - 3));
+}
+
+/** Double tap seeking: left third back, right third forward. */
+export function tapZone(x: number, width: number): "back" | "forward" | "middle" {
+  if (width <= 0) return "middle";
+  const f = x / width;
+  return f < 0.35 ? "back" : f > 0.65 ? "forward" : "middle";
+}
+
+export const SLEEP_CHOICES: { id: string; label: string; minutes?: number }[] = [
+  { id: "off", label: "Off" },
+  { id: "15", label: "15 minutes", minutes: 15 },
+  { id: "30", label: "30 minutes", minutes: 30 },
+  { id: "60", label: "1 hour", minutes: 60 },
+  { id: "end", label: "End of this video" },
+];

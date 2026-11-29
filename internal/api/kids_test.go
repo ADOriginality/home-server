@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/adoriginality/home-server/internal/config"
 )
@@ -239,5 +240,285 @@ func TestDataSaverPlaybackAndDownload(t *testing.T) {
 	if atHome(httptest.NewRequest("GET", "/", nil)) {
 		// httptest uses 192.0.2.1, a documentation address, not a home one.
 		t.Fatal("documentation address counted as home")
+	}
+}
+
+func TestScreenTimeHistoryAndDevices(t *testing.T) {
+	h, s, paths := newLibraryAPI(t)
+	dir := filepath.Join(paths.Media, "Videos", "Kids", "Songs")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "One.mp4"), []byte("video"), 0o644)
+	if _, err := s.Scan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var fileID, titleID int64
+	s.DB.QueryRow(`SELECT id, title_id FROM media_files`).Scan(&fileID, &titleID)
+	fid, tid := strconv.FormatInt(fileID, 10), strconv.FormatInt(titleID, 10)
+
+	rec := asAdmin(h, "POST", "/profiles", `{"name":"Kid","kids":true}`)
+	var st struct {
+		Profiles []struct {
+			ID   int64
+			Kids bool
+		}
+	}
+	json.Unmarshal(rec.Body.Bytes(), &st)
+	var kid, dad string
+	for _, p := range st.Profiles {
+		if p.Kids {
+			kid = strconv.FormatInt(p.ID, 10)
+		} else {
+			dad = strconv.FormatInt(p.ID, 10)
+		}
+	}
+	if rec := asAdmin(h, "PATCH", "/profiles/"+kid, `{"daily_minutes":5000}`); rec.Code != 400 {
+		t.Fatalf("silly limit accepted: %d", rec.Code)
+	}
+	if rec := asAdmin(h, "PATCH", "/profiles/"+kid, `{"daily_minutes":1}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"daily_minutes":1`) {
+		t.Fatalf("limit: %d %s", rec.Code, rec.Body)
+	}
+	asAdmin(h, "POST", "/profiles/"+kid+"/select", `{}`)
+	rec = asAdmin(h, "GET", "/media/"+fid+"/playback", "")
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"time_left_s":60`) {
+		t.Fatalf("playback with time left: %d %s", rec.Code, rec.Body)
+	}
+	var pb struct{ URL string }
+	json.Unmarshal(rec.Body.Bytes(), &pb)
+	if rec := asAdmin(h, "PUT", "/progress/"+fid, `{"position_s":10,"duration_s":100}`); rec.Code != 200 {
+		t.Fatalf("progress: %d %s", rec.Code, rec.Body)
+	}
+	// Use up the minute.
+	var kidID int64
+	kidID, _ = strconv.ParseInt(kid, 10, 64)
+	s.DB.Exec(`INSERT INTO screen_time (profile_id, day, seconds) VALUES (?, ?, 61)
+		ON CONFLICT (profile_id, day) DO UPDATE SET seconds = 61`, kidID, time.Now().Local().Format("2006-01-02"))
+	if rec := asAdmin(h, "GET", "/media/"+fid+"/playback", ""); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "time_up") {
+		t.Fatalf("playback after time is up: %d %s", rec.Code, rec.Body)
+	}
+	if rec := send(h, "GET", strings.TrimPrefix(pb.URL, "/api/v1"), local, "", nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("stream after time is up: %d", rec.Code)
+	}
+	if rec := asAdmin(h, "PUT", "/progress/"+fid, `{"position_s":20,"duration_s":100}`); !strings.Contains(rec.Body.String(), `"time_left_s":0`) {
+		t.Fatalf("progress should report no time left: %s", rec.Body)
+	}
+	// Kids cannot look at history, reset the clock or sign devices out.
+	for _, c := range [][2]string{{"GET", "/profiles/" + kid + "/history"}, {"POST", "/profiles/" + kid + "/screen-time/reset"}, {"DELETE", "/auth/devices/abcdefabcdef"}} {
+		if rec := asAdmin(h, c[0], c[1], ""); rec.Code != http.StatusForbidden {
+			t.Errorf("kid %s %s: %d", c[0], c[1], rec.Code)
+		}
+	}
+	asAdmin(h, "POST", "/profiles/"+dad+"/select", `{"password":"`+adminPW+`"}`)
+	rec = asAdmin(h, "GET", "/profiles/"+kid+"/history", "")
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"label":"Songs: One"`) || !strings.Contains(rec.Body.String(), `"today_minutes":1`) {
+		t.Fatalf("history: %d %s", rec.Code, rec.Body)
+	}
+	if rec := asAdmin(h, "POST", "/profiles/"+kid+"/screen-time/reset", ""); rec.Code != 200 {
+		t.Fatalf("reset: %d", rec.Code)
+	}
+	asAdmin(h, "POST", "/profiles/"+kid+"/select", `{}`)
+	if rec := asAdmin(h, "GET", "/media/"+fid+"/playback", ""); rec.Code != 200 {
+		t.Fatalf("playback after reset: %d", rec.Code)
+	}
+	// Remove from Continue Watching.
+	if rec := asAdmin(h, "GET", "/home", ""); !strings.Contains(rec.Body.String(), `"id":"continue"`) {
+		t.Fatalf("no continue row: %s", rec.Body)
+	}
+	if rec := asAdmin(h, "DELETE", "/progress/title/"+tid, ""); rec.Code != 204 {
+		t.Fatalf("clear: %d", rec.Code)
+	}
+	if rec := asAdmin(h, "GET", "/home", ""); strings.Contains(rec.Body.String(), `"id":"continue"`) {
+		t.Fatal("still in continue watching")
+	}
+	asAdmin(h, "POST", "/profiles/"+dad+"/select", `{"password":"`+adminPW+`"}`)
+
+	// Devices: this one is listed and marked current; a second sign in can
+	// be signed out from here.
+	other := signIn(t, h, "anthony", adminPW)
+	rec = asAdmin(h, "GET", "/auth/devices", "")
+	var dv struct {
+		Devices []struct {
+			ID      string
+			Current bool
+		}
+	}
+	json.Unmarshal(rec.Body.Bytes(), &dv)
+	if len(dv.Devices) != 2 {
+		t.Fatalf("devices: %s", rec.Body)
+	}
+	for _, d := range dv.Devices {
+		if !d.Current {
+			if rec := asAdmin(h, "DELETE", "/auth/devices/"+d.ID, ""); rec.Code != 200 {
+				t.Fatalf("sign out device: %d %s", rec.Code, rec.Body)
+			}
+		}
+	}
+	if rec := send(h, "GET", "/auth/me", local, "", other); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("signed out device still works: %d", rec.Code)
+	}
+	// Admin extras.
+	if rec := asAdmin(h, "POST", "/admin/backup", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"last_backup"`) || !strings.Contains(rec.Body.String(), `"storage"`) {
+		t.Fatalf("backup: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func profileIDs(t *testing.T, body []byte) map[string]string {
+	t.Helper()
+	var st struct {
+		Profiles []struct {
+			ID   int64
+			Name string
+		}
+	}
+	json.Unmarshal(body, &st)
+	out := map[string]string{}
+	for _, p := range st.Profiles {
+		out[p.Name] = strconv.FormatInt(p.ID, 10)
+	}
+	return out
+}
+
+func TestProfileSecurity(t *testing.T) {
+	h, s, paths := newLibraryAPI(t)
+	dir := filepath.Join(paths.Media, "Movies", "Heat (1995)")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "Heat (1995).mp4"), []byte("grown up"), 0o644)
+	s.Scan(context.Background())
+	var heatFile, heatTitle int64
+	s.DB.QueryRow(`SELECT id, title_id FROM media_files`).Scan(&heatFile, &heatTitle)
+	os.MkdirAll(filepath.Join(paths.Images, "thumbs"), 0o755)
+	os.WriteFile(filepath.Join(paths.Images, "thumbs", "1.jpg"), []byte("jpg"), 0o644)
+	s.DB.Exec(`UPDATE media_files SET thumb_path = 'data/images/thumbs/1.jpg' WHERE id = ?`, heatFile)
+
+	asAdmin(h, "POST", "/profiles", `{"name":"Big Kid","kids":true,"maturity":"teen"}`)
+	rec := asAdmin(h, "POST", "/profiles", `{"name":"Little Kid","kids":true,"maturity":"little"}`)
+	ids := profileIDs(t, rec.Body.Bytes())
+	dad, big, little := ids["anthony"], ids["Big Kid"], ids["Little Kid"]
+
+	// Pictures: fine for the grown up, hidden from kids.
+	asAdmin(h, "POST", "/profiles/"+dad+"/select", `{}`)
+	thumb := "/images/thumb/" + strconv.FormatInt(heatFile, 10)
+	if rec := asAdmin(h, "GET", thumb, ""); rec.Code != 200 {
+		t.Fatalf("grown up image: %d", rec.Code)
+	}
+	asAdmin(h, "POST", "/profiles/"+little+"/select", `{}`)
+	if rec := asAdmin(h, "GET", thumb, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("kid saw a hidden title's picture: %d", rec.Code)
+	}
+	// A little kid cannot hop into the big kid's profile.
+	if rec := asAdmin(h, "POST", "/profiles/"+big+"/select", `{}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("kid switched to a sibling: %d %s", rec.Code, rec.Body)
+	}
+	// Nor change the account password from a kids profile.
+	if rec := asAdmin(h, "POST", "/auth/password", `{"current_password":"`+adminPW+`","new_password":"another-long-password-1"}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("kid changed the password: %d", rec.Code)
+	}
+	asAdmin(h, "POST", "/profiles/"+dad+"/select", `{"password":"`+adminPW+`"}`)
+
+	// PIN: changing or removing it needs the PIN (or the password).
+	asAdmin(h, "PATCH", "/profiles/"+dad, `{"pin":"2468"}`)
+	if rec := asAdmin(h, "PATCH", "/profiles/"+dad, `{"pin":""}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("PIN removed without the PIN: %d %s", rec.Code, rec.Body)
+	}
+	if rec := asAdmin(h, "PATCH", "/profiles/"+dad, `{"pin":"","current_pin":"2468"}`); rec.Code != 200 || strings.Contains(rec.Body.String(), `"locked":true`) {
+		t.Fatalf("PIN not removed with the PIN: %d %s", rec.Code, rec.Body)
+	}
+	asAdmin(h, "PATCH", "/profiles/"+dad, `{"pin":"2468"}`)
+
+	// Guessing the PIN locks it after five wrong tries, even for the right one.
+	asAdmin(h, "POST", "/profiles/"+little+"/select", `{}`)
+	last := 0
+	for i := 0; i < 6; i++ {
+		last = asAdmin(h, "POST", "/profiles/"+dad+"/select", `{"pin":"0000"}`).Code
+	}
+	if last != http.StatusTooManyRequests {
+		t.Fatalf("sixth wrong PIN: %d", last)
+	}
+	if rec := asAdmin(h, "POST", "/profiles/"+dad+"/select", `{"pin":"2468"}`); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("right PIN during the lock: %d", rec.Code)
+	}
+
+	// Deleting a kids profile signs its devices out instead of leaving
+	// them with no profile.
+	other := signIn(t, h, "anthony", adminPW) // a second device, no profile yet: grown up
+	if rec := send(h, "POST", "/profiles/"+big+"/select", local, `{}`, other); rec.Code != 200 {
+		t.Fatalf("second device select: %d %s", rec.Code, rec.Body)
+	}
+	fresh := signIn(t, h, "anthony", adminPW)
+	if rec := send(h, "DELETE", "/profiles/"+big, local, "", fresh); rec.Code != 200 {
+		t.Fatalf("delete profile: %d %s", rec.Code, rec.Body)
+	}
+	if rec := send(h, "GET", "/profiles", local, "", other); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("device of a deleted kids profile still signed in: %d", rec.Code)
+	}
+}
+
+// An old kids login (an account with only a kids profile) cannot make
+// itself a grown up profile.
+func TestKidsOnlyAccountCannotManage(t *testing.T) {
+	h, s, _ := newLibraryAPI(t)
+	asAdmin(h, "POST", "/admin/users", `{"username":"kiddo","password":"rainbow-sprinkles-42"}`)
+	s.DB.Exec(`UPDATE profiles SET kids = 1 WHERE name = 'kiddo'`)
+	kid := signIn(t, h, "kiddo", "rainbow-sprinkles-42")
+	if rec := send(h, "POST", "/profiles", local, `{"name":"Sneaky","kids":false}`, kid); rec.Code != http.StatusForbidden {
+		t.Fatalf("kids only account made a grown up profile: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestRemoteOnlyDataSaver(t *testing.T) {
+	h, s, paths := newLibraryAPI(t)
+	dir := filepath.Join(paths.Media, "Movies", "Up (2009)")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "Up (2009).mp4"), []byte("FULL QUALITY"), 0o644)
+	s.Scan(context.Background())
+	var id, size, mtime int64
+	s.DB.QueryRow(`SELECT id, size, mtime FROM media_files`).Scan(&id, &size, &mtime)
+	fid := strconv.FormatInt(id, 10)
+	os.MkdirAll(paths.Saver, 0o755)
+	os.WriteFile(filepath.Join(paths.Saver, fid+".mp4"), []byte("small"), 0o644)
+	s.DB.Exec(`INSERT INTO saver_copies (file_id, status, rel_path, size, source_size, source_mtime, created_at)
+		VALUES (?, 'ready', ?, 5, ?, ?, 'now')`, id, "data/saver/"+fid+".mp4", size, mtime)
+	if rec := asAdmin(h, "PATCH", "/admin/settings", `{"saver_remote_only":true}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"saver_remote_only":true`) {
+		t.Fatalf("setting: %d %s", rec.Code, rec.Body)
+	}
+	rec := asAdmin(h, "GET", "/media/"+fid+"/playback", "")
+	var p struct{ URL string }
+	json.Unmarshal(rec.Body.Bytes(), &p)
+	full := strings.TrimPrefix(p.URL, "/api/v1")
+	// At home: full quality. From the internet: the copy, even with the
+	// full quality link.
+	if rec := send(h, "GET", full, local, "", nil); rec.Body.String() != "FULL QUALITY" {
+		t.Fatalf("at home: %q", rec.Body)
+	}
+	if rec := send(h, "GET", full, "203.0.113.9:4000", "", nil); rec.Body.String() != "small" {
+		t.Fatalf("away from home: %q", rec.Body)
+	}
+}
+
+// Remembered stream links must not outlive a rule change.
+func TestRuleChangeAppliesToLinksInUse(t *testing.T) {
+	h, s, paths := newLibraryAPI(t)
+	dir := filepath.Join(paths.Media, "Videos", "Kids", "Songs")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "One.mp4"), []byte("kids video"), 0o644)
+	s.Scan(context.Background())
+	var fileID, titleID int64
+	s.DB.QueryRow(`SELECT id, title_id FROM media_files`).Scan(&fileID, &titleID)
+	fid, tid := strconv.FormatInt(fileID, 10), strconv.FormatInt(titleID, 10)
+	ids := profileIDs(t, asAdmin(h, "POST", "/profiles", `{"name":"Kid","kids":true}`).Body.Bytes())
+	asAdmin(h, "POST", "/profiles/"+ids["Kid"]+"/select", `{}`)
+	var pb struct{ URL string }
+	json.Unmarshal(asAdmin(h, "GET", "/media/"+fid+"/playback", "").Body.Bytes(), &pb)
+	link := strings.TrimPrefix(pb.URL, "/api/v1")
+	for i := 0; i < 3; i++ { // the second and third are served from memory
+		if rec := send(h, "GET", link, local, "", nil); rec.Code != 200 || rec.Body.String() != "kids video" {
+			t.Fatalf("stream %d: %d %q", i, rec.Code, rec.Body)
+		}
+	}
+	asAdmin(h, "POST", "/profiles/"+ids["anthony"]+"/select", `{"password":"`+adminPW+`"}`)
+	if rec := asAdmin(h, "POST", "/titles/"+tid+"/kids", `{"kids":"deny"}`); rec.Code != 204 {
+		t.Fatalf("deny: %d", rec.Code)
+	}
+	if rec := send(h, "GET", link, local, "", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("hidden title still streams on an old link: %d", rec.Code)
 	}
 }

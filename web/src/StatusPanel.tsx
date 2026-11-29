@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fetchAdminStatus, fetchLogs, shutdownServer, type AdminStatus } from "./admin";
+import { backupNow, fetchAdminStatus, fetchLogs, shutdownServer, type AdminStatus } from "./admin";
 import { errorMessage } from "./api";
 import { formatUptime } from "./health";
 import { formatBytes } from "./offline";
@@ -10,6 +10,7 @@ export default function StatusPanel() {
   const [error, setError] = useState<string | null>(null);
   const [logs, setLogs] = useState<string[] | null>(null);
   const [stopped, setStopped] = useState(false);
+  const [backingUp, setBackingUp] = useState(false);
 
   useEffect(() => {
     const load = () => fetchAdminStatus().then(setSt, (e) => setError(errorMessage(e)));
@@ -70,7 +71,31 @@ export default function StatusPanel() {
           </>
         )}
         <dt className="text-zinc-500">Last backup</dt>
-        <dd>{st.last_backup ? new Date(st.last_backup).toLocaleString() : "Not yet (made within a minute of starting)"}</dd>
+        <dd className="flex flex-wrap items-center gap-3">
+          {st.last_backup ? new Date(st.last_backup).toLocaleString() : "Not yet (made within a minute of starting)"}
+          <button
+            type="button"
+            disabled={backingUp}
+            className="min-h-11 text-zinc-300 underline-offset-4 hover:underline disabled:opacity-50"
+            onClick={() => {
+              setBackingUp(true);
+              backupNow()
+                .then(setSt, (e) => setError(errorMessage(e)))
+                .finally(() => setBackingUp(false));
+            }}
+          >
+            {backingUp ? "Backing up..." : "Back up now"}
+          </button>
+        </dd>
+        {st.storage && (
+          <>
+            <dt className="text-zinc-500">Library size</dt>
+            <dd className="text-zinc-300">
+              Movies {formatBytes(st.storage.movies)}, shows {formatBytes(st.storage.shows)}, videos {formatBytes(st.storage.videos)}
+              {st.storage.saver > 0 ? `, data saver copies ${formatBytes(st.storage.saver)}` : ""}
+            </dd>
+          </>
+        )}
         <dt className="text-zinc-500">Watching now</dt>
         <dd>
           {st.watching.length === 0

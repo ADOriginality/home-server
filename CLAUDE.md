@@ -35,6 +35,24 @@ Full spec: docs/LAUNCH.md. Read it before starting any phase.
 /dist/drive         assembled drive folder for release
 /dev-drive          stand-in drive root for cloud development
 
+## How the pieces fit
+- One sign in (users) has up to 6 profiles (internal/auth/profiles.go). The
+  session remembers the chosen profile; library.Viewer carries it. Progress,
+  My List and screen time are per profile; kids rules for titles are per
+  account (kids_titles). Kids filtering is always done in SQL on the server.
+- Media tokens (stream/download) are signed for a profile id.
+- Data saver copies live in data/saver (internal/library/saver.go); the
+  player picks the source (web/src/player.ts pickSource), the server can
+  force it away from home (data_saver.remote_only).
+- Streaming (internal/api/streaming.go): 1 MB read ahead from the drive,
+  pacing for viewers away from home, and a 20 second memory of checked
+  stream links that any non GET request clears.
+- Page changes use the View Transitions API when the browser has it
+  (web/src/router.tsx); every animation honors prefers-reduced-motion.
+- A scan never deletes entries under a folder it could not read.
+- The player (web/src/pages/PlayerPage.tsx) is one long lived screen: next
+  episode swaps the video inside it. Pure decisions live in player.ts with tests.
+
 ## Rules
 - Never write outside the EXE's folder. No registry, no AppData, no installers.
 - Store every media path relative to the drive root (forward slashes).
