@@ -29,7 +29,7 @@ func idParam(r *http.Request, name string) (int64, bool) {
 func (d Deps) home(w http.ResponseWriter, r *http.Request) {
 	h, err := d.Library.HomeScreen(r.Context(), CurrentViewer(r.Context()))
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -55,7 +55,7 @@ func (d Deps) browse(w http.ResponseWriter, r *http.Request) {
 	bq.Offset = (page - 1) * bq.Limit
 	list, total, err := d.Library.Browse(r.Context(), CurrentViewer(r.Context()), bq)
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"titles": list, "total": total, "page": page, "page_size": bq.Limit})
@@ -69,7 +69,7 @@ func (d Deps) genres(w http.ResponseWriter, r *http.Request) {
 	}
 	g, err := d.Library.Genres(r.Context(), CurrentViewer(r.Context()), kind)
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"genres": g})
@@ -88,7 +88,7 @@ func (d Deps) userTitle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	if !u.IsAdmin() {
@@ -193,7 +193,7 @@ func (d Deps) playback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	dec := stream.Decide(stream.File{RelPath: pf.RelPath, VideoCodec: pf.VideoCodec, AudioCodecs: pf.AudioCodecs},
@@ -228,6 +228,9 @@ func (d Deps) playback(w http.ResponseWriter, r *http.Request) {
 		// The admin can keep full quality off the internet connection.
 		if !out.AtHome && d.Saver != nil && d.Saver.RemoteOnly.Load() {
 			out.URL, out.OriginalMBh, out.SaverOnly = out.SaverURL, out.SaverMBh, true
+			if !cp.Original {
+				out.MimeType = "video/mp4"
+			}
 		}
 	}
 	if prog, err := d.Library.ProgressFor(r.Context(), v.Profile); err == nil {
@@ -324,7 +327,10 @@ func (d Deps) streamFile(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
 		return
 	}
-	if r.URL.Query().Get("q") == "saver" {
+	// The data saver copy when asked for, and always away from home when
+	// the admin has turned full quality off there.
+	forced := d.Saver != nil && d.Saver.RemoteOnly.Load() && !atHome(r)
+	if r.URL.Query().Get("q") == "saver" || forced {
 		if cp, ok := d.Library.SaverCopy(r.Context(), id); ok && !cp.Original {
 			d.serveFile(w, r, cp.Abs, "video/mp4", "")
 			return
@@ -450,10 +456,12 @@ func (d Deps) subtitles(w http.ResponseWriter, r *http.Request) {
 		if _, err := os.Stat(d.Paths.Tool("ffmpeg")); err == nil {
 			ffmpeg = d.Paths.Tool("ffmpeg")
 		}
-		cache := filepath.Join(d.Paths.Subtitles, fmt.Sprintf("%d-%d.vtt", pf.ID, n))
+		// Size and date in the name: a replaced video gets fresh subtitles.
+		cache := filepath.Join(d.Paths.Subtitles, fmt.Sprintf("%d-%d-%d-%d.vtt", pf.ID, n, pf.Size, pf.MTime))
 		vtt, err = stream.ExtractVTT(r.Context(), ffmpeg, abs, n, cache)
 		if err != nil {
-			WriteError(w, http.StatusInternalServerError, "subtitle", err.Error())
+			d.logWarn("could not read subtitles from the video", "file", pf.RelPath, "track", n, "err", err)
+			WriteError(w, http.StatusInternalServerError, "subtitle", "These subtitles could not be read from the video.")
 			return
 		}
 	default:
@@ -490,7 +498,7 @@ func (d Deps) saveProgress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	out := map[string]any{"completed": done}
@@ -523,7 +531,7 @@ func (d Deps) setWatched(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusNotFound, "not_found", "nothing to mark")
 			return
 		}
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -548,7 +556,7 @@ func (d Deps) setInList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -583,7 +591,7 @@ func (d Deps) setKidsRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -592,7 +600,7 @@ func (d Deps) setKidsRule(w http.ResponseWriter, r *http.Request) {
 func (d Deps) myList(w http.ResponseWriter, r *http.Request) {
 	list, err := d.Library.MyList(r.Context(), CurrentViewer(r.Context()))
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -607,7 +615,7 @@ func (d Deps) clearProgress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := d.Library.ClearProgress(r.Context(), CurrentViewer(r.Context()).Profile, id); err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

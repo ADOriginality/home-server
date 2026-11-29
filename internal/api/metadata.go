@@ -24,13 +24,18 @@ func (d Deps) serveImage(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, "bad_request", "invalid id")
 		return
 	}
+	// Kids profiles cannot peek at pictures of titles hidden from them.
+	if !d.Library.KidSafeImage(r.Context(), CurrentViewer(r.Context()), chi.URLParam(r, "kind"), id) {
+		WriteError(w, http.StatusNotFound, "not_found", "no image")
+		return
+	}
 	rel, err := d.Library.ImagePath(r.Context(), chi.URLParam(r, "kind"), id)
 	if errors.Is(err, library.ErrNotFound) {
 		WriteError(w, http.StatusNotFound, "not_found", "no image")
 		return
 	}
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	d.serveDataFile(w, r, rel, "data/images/")
@@ -139,7 +144,7 @@ func (d Deps) refreshMetadata(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	WriteJSON(w, http.StatusAccepted, map[string]any{"job_id": id})

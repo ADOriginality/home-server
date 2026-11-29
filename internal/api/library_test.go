@@ -42,7 +42,7 @@ func newLibraryAPI(t *testing.T) (http.Handler, *library.Scanner, config.Paths) 
 	if _, err := a.Setup(context.Background(), "anthony", adminPW); err != nil {
 		t.Fatal(err)
 	}
-	raw := Router(Deps{Version: "t", Started: time.Now(), DB: d, Paths: paths, Library: s, Auth: a,
+	raw := Router(Deps{Version: "t", Started: time.Now(), DB: d, Paths: paths, Library: s, Auth: a, Saver: &library.SaverCopier{S: s},
 		Signer: auth.NewSigner([]byte("0123456789abcdef0123456789abcdef")), AppCtx: context.Background()})
 	cookie := signIn(t, raw, "anthony", adminPW)
 	// Requests in these tests act as the signed in admin unless they set

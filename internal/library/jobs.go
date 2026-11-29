@@ -66,6 +66,9 @@ func (s *Scanner) StartJob(ctx context.Context) (int64, error) {
 		if dbErr != nil {
 			s.log().Error("recording scan result", "err", dbErr)
 		}
+		// The scan itself is over: pictures and posters that follow must
+		// not block the next scan (or the Scan now button).
+		s.busy.Store(false)
 		if err == nil && s.AfterScan != nil && ctx.Err() == nil {
 			s.AfterScan(ctx)
 		}

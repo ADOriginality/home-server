@@ -94,7 +94,7 @@ export const fetchProfiles = () => get<ProfilesState>("/api/v1/profiles");
 export const createProfile = (p: { name: string; kids: boolean; maturity?: Maturity; color?: number }) => post<ProfilesState>("/api/v1/profiles", p);
 export const updateProfile = (
   id: number,
-  p: Partial<{ name: string; kids: boolean; maturity: Maturity; color: number; pin: string; daily_minutes: number }>,
+  p: Partial<{ name: string; kids: boolean; maturity: Maturity; color: number; pin: string; current_pin: string; daily_minutes: number }>,
 ) =>
   patch<ProfilesState>(`/api/v1/profiles/${id}`, p);
 export const deleteProfile = (id: number) => del<ProfilesState>(`/api/v1/profiles/${id}`);

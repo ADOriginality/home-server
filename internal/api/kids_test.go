@@ -360,3 +360,136 @@ func TestScreenTimeHistoryAndDevices(t *testing.T) {
 		t.Fatalf("backup: %d %s", rec.Code, rec.Body)
 	}
 }
+
+func profileIDs(t *testing.T, body []byte) map[string]string {
+	t.Helper()
+	var st struct {
+		Profiles []struct {
+			ID   int64
+			Name string
+		}
+	}
+	json.Unmarshal(body, &st)
+	out := map[string]string{}
+	for _, p := range st.Profiles {
+		out[p.Name] = strconv.FormatInt(p.ID, 10)
+	}
+	return out
+}
+
+func TestProfileSecurity(t *testing.T) {
+	h, s, paths := newLibraryAPI(t)
+	dir := filepath.Join(paths.Media, "Movies", "Heat (1995)")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "Heat (1995).mp4"), []byte("grown up"), 0o644)
+	s.Scan(context.Background())
+	var heatFile, heatTitle int64
+	s.DB.QueryRow(`SELECT id, title_id FROM media_files`).Scan(&heatFile, &heatTitle)
+	os.MkdirAll(filepath.Join(paths.Images, "thumbs"), 0o755)
+	os.WriteFile(filepath.Join(paths.Images, "thumbs", "1.jpg"), []byte("jpg"), 0o644)
+	s.DB.Exec(`UPDATE media_files SET thumb_path = 'data/images/thumbs/1.jpg' WHERE id = ?`, heatFile)
+
+	asAdmin(h, "POST", "/profiles", `{"name":"Big Kid","kids":true,"maturity":"teen"}`)
+	rec := asAdmin(h, "POST", "/profiles", `{"name":"Little Kid","kids":true,"maturity":"little"}`)
+	ids := profileIDs(t, rec.Body.Bytes())
+	dad, big, little := ids["anthony"], ids["Big Kid"], ids["Little Kid"]
+
+	// Pictures: fine for the grown up, hidden from kids.
+	asAdmin(h, "POST", "/profiles/"+dad+"/select", `{}`)
+	thumb := "/images/thumb/" + strconv.FormatInt(heatFile, 10)
+	if rec := asAdmin(h, "GET", thumb, ""); rec.Code != 200 {
+		t.Fatalf("grown up image: %d", rec.Code)
+	}
+	asAdmin(h, "POST", "/profiles/"+little+"/select", `{}`)
+	if rec := asAdmin(h, "GET", thumb, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("kid saw a hidden title's picture: %d", rec.Code)
+	}
+	// A little kid cannot hop into the big kid's profile.
+	if rec := asAdmin(h, "POST", "/profiles/"+big+"/select", `{}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("kid switched to a sibling: %d %s", rec.Code, rec.Body)
+	}
+	// Nor change the account password from a kids profile.
+	if rec := asAdmin(h, "POST", "/auth/password", `{"current_password":"`+adminPW+`","new_password":"another-long-password-1"}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("kid changed the password: %d", rec.Code)
+	}
+	asAdmin(h, "POST", "/profiles/"+dad+"/select", `{"password":"`+adminPW+`"}`)
+
+	// PIN: changing or removing it needs the PIN (or the password).
+	asAdmin(h, "PATCH", "/profiles/"+dad, `{"pin":"2468"}`)
+	if rec := asAdmin(h, "PATCH", "/profiles/"+dad, `{"pin":""}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("PIN removed without the PIN: %d %s", rec.Code, rec.Body)
+	}
+	if rec := asAdmin(h, "PATCH", "/profiles/"+dad, `{"pin":"","current_pin":"2468"}`); rec.Code != 200 || strings.Contains(rec.Body.String(), `"locked":true`) {
+		t.Fatalf("PIN not removed with the PIN: %d %s", rec.Code, rec.Body)
+	}
+	asAdmin(h, "PATCH", "/profiles/"+dad, `{"pin":"2468"}`)
+
+	// Guessing the PIN locks it after five wrong tries, even for the right one.
+	asAdmin(h, "POST", "/profiles/"+little+"/select", `{}`)
+	last := 0
+	for i := 0; i < 6; i++ {
+		last = asAdmin(h, "POST", "/profiles/"+dad+"/select", `{"pin":"0000"}`).Code
+	}
+	if last != http.StatusTooManyRequests {
+		t.Fatalf("sixth wrong PIN: %d", last)
+	}
+	if rec := asAdmin(h, "POST", "/profiles/"+dad+"/select", `{"pin":"2468"}`); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("right PIN during the lock: %d", rec.Code)
+	}
+
+	// Deleting a kids profile signs its devices out instead of leaving
+	// them with no profile.
+	other := signIn(t, h, "anthony", adminPW) // a second device, no profile yet: grown up
+	if rec := send(h, "POST", "/profiles/"+big+"/select", local, `{}`, other); rec.Code != 200 {
+		t.Fatalf("second device select: %d %s", rec.Code, rec.Body)
+	}
+	fresh := signIn(t, h, "anthony", adminPW)
+	if rec := send(h, "DELETE", "/profiles/"+big, local, "", fresh); rec.Code != 200 {
+		t.Fatalf("delete profile: %d %s", rec.Code, rec.Body)
+	}
+	if rec := send(h, "GET", "/profiles", local, "", other); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("device of a deleted kids profile still signed in: %d", rec.Code)
+	}
+}
+
+// An old kids login (an account with only a kids profile) cannot make
+// itself a grown up profile.
+func TestKidsOnlyAccountCannotManage(t *testing.T) {
+	h, s, _ := newLibraryAPI(t)
+	asAdmin(h, "POST", "/admin/users", `{"username":"kiddo","password":"rainbow-sprinkles-42"}`)
+	s.DB.Exec(`UPDATE profiles SET kids = 1 WHERE name = 'kiddo'`)
+	kid := signIn(t, h, "kiddo", "rainbow-sprinkles-42")
+	if rec := send(h, "POST", "/profiles", local, `{"name":"Sneaky","kids":false}`, kid); rec.Code != http.StatusForbidden {
+		t.Fatalf("kids only account made a grown up profile: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestRemoteOnlyDataSaver(t *testing.T) {
+	h, s, paths := newLibraryAPI(t)
+	dir := filepath.Join(paths.Media, "Movies", "Up (2009)")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "Up (2009).mp4"), []byte("FULL QUALITY"), 0o644)
+	s.Scan(context.Background())
+	var id, size, mtime int64
+	s.DB.QueryRow(`SELECT id, size, mtime FROM media_files`).Scan(&id, &size, &mtime)
+	fid := strconv.FormatInt(id, 10)
+	os.MkdirAll(paths.Saver, 0o755)
+	os.WriteFile(filepath.Join(paths.Saver, fid+".mp4"), []byte("small"), 0o644)
+	s.DB.Exec(`INSERT INTO saver_copies (file_id, status, rel_path, size, source_size, source_mtime, created_at)
+		VALUES (?, 'ready', ?, 5, ?, ?, 'now')`, id, "data/saver/"+fid+".mp4", size, mtime)
+	if rec := asAdmin(h, "PATCH", "/admin/settings", `{"saver_remote_only":true}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"saver_remote_only":true`) {
+		t.Fatalf("setting: %d %s", rec.Code, rec.Body)
+	}
+	rec := asAdmin(h, "GET", "/media/"+fid+"/playback", "")
+	var p struct{ URL string }
+	json.Unmarshal(rec.Body.Bytes(), &p)
+	full := strings.TrimPrefix(p.URL, "/api/v1")
+	// At home: full quality. From the internet: the copy, even with the
+	// full quality link.
+	if rec := send(h, "GET", full, local, "", nil); rec.Body.String() != "FULL QUALITY" {
+		t.Fatalf("at home: %q", rec.Body)
+	}
+	if rec := send(h, "GET", full, "203.0.113.9:4000", "", nil); rec.Body.String() != "small" {
+		t.Fatalf("away from home: %q", rec.Body)
+	}
+}

@@ -44,7 +44,9 @@ func (d Deps) authenticate(next http.Handler) http.Handler {
 				ctx := context.WithValue(r.Context(), userKey, u)
 				ctx = context.WithValue(ctx, tokenKey, c.Value)
 				r = r.WithContext(ctx)
-			} else {
+			} else if errors.Is(err, auth.ErrNoSession) {
+				// Only a session that is really gone clears the cookie; a
+				// passing database error must not sign everyone out.
 				clearSessionCookie(w, r)
 			}
 		}
@@ -151,7 +153,7 @@ type statusResponse struct {
 func (d Deps) authStatus(w http.ResponseWriter, r *http.Request) {
 	need, err := d.Auth.SetupNeeded(r.Context())
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	resp := statusResponse{SetupNeeded: need, SetupHere: need && isLocal(r), AdminHere: !viaPublic(r)}
@@ -227,6 +229,7 @@ func writeAuthError(w http.ResponseWriter, err error) {
 		le *auth.LockedError
 		rl *auth.RateLimitedError
 		de *auth.DisabledError
+		tm *auth.TooManyTriesError
 	)
 	switch {
 	case errors.As(err, &le):
@@ -238,6 +241,9 @@ func writeAuthError(w http.ResponseWriter, err error) {
 	case errors.As(err, &de):
 		WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"error": map[string]string{
 			"code": "login_paused", "message": de.Error(), "until": de.Until.UTC().Format(time.RFC3339)}})
+	case errors.As(err, &tm):
+		w.Header().Set("Retry-After", strconv.Itoa(int(time.Until(tm.Until).Seconds())+1))
+		WriteError(w, http.StatusTooManyRequests, "too_many_tries", tm.Error())
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		WriteError(w, http.StatusUnauthorized, "invalid_credentials", err.Error())
 	case errors.Is(err, auth.ErrWeakPassword), errors.Is(err, auth.ErrBadUsername):
@@ -253,7 +259,7 @@ func writeAuthError(w http.ResponseWriter, err error) {
 	case errors.Is(err, auth.ErrLastAdmin):
 		WriteError(w, http.StatusBadRequest, "invalid", err.Error())
 	default:
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		WriteError(w, http.StatusInternalServerError, "internal", "Something went wrong on the server. Try again.")
 	}
 }
 
@@ -276,6 +282,9 @@ func (d Deps) changePassword(w http.ResponseWriter, r *http.Request) {
 		New     string `json:"new_password"`
 	}
 	if !decode(w, r, &body) {
+		return
+	}
+	if !d.canManage(w, r) { // not from a kids profile
 		return
 	}
 	u, _ := CurrentUser(r.Context())

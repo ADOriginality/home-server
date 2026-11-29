@@ -246,7 +246,7 @@ func run(args []string, console io.Writer) (stopReason string, err error) {
 		Log: log,
 		API: api.Deps{
 			Version: version, Started: started, DB: database, Paths: paths,
-			Library: scanner, Metadata: meta, AppCtx: appCtx, Saver: saver,
+			Library: scanner, Metadata: meta, AppCtx: appCtx, Saver: saver, Log: log,
 			Auth: authSvc, Signer: auth.NewSigner(mediaKey), Remote: rc,
 			RecoveredFrom: recoveredFrom,
 			Config:        cfg,

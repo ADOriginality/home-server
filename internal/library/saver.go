@@ -132,27 +132,28 @@ type saverJob struct {
 }
 
 // Start runs a batch in the background unless one is running.
-func (c *SaverCopier) Start(ctx context.Context) {
+func (c *SaverCopier) Start(parent context.Context) {
 	if !c.enabled() || !c.busy.CompareAndSwap(false, true) {
 		return
 	}
+	// The stop handle exists before the work starts, so Stop always works.
+	ctx, cancel := context.WithCancel(parent)
+	c.mu.Lock()
+	c.cancel = cancel
+	c.mu.Unlock()
 	c.wg.Add(1)
 	go func() {
 		defer c.wg.Done()
 		defer c.busy.Store(false)
+		defer cancel()
 		if _, err := c.run(ctx); err != nil && !errors.Is(err, context.Canceled) {
 			c.S.log().Warn("data saver copies", "err", err)
 		}
 	}()
 }
 
-func (c *SaverCopier) run(parent context.Context) (int, error) {
-	ctx, cancel := context.WithCancel(parent)
-	c.mu.Lock()
-	c.cancel = cancel
-	c.mu.Unlock()
+func (c *SaverCopier) run(ctx context.Context) (int, error) {
 	defer func() {
-		cancel()
 		c.mu.Lock()
 		c.cancel, c.current, c.total, c.done = nil, "", 0, 0
 		c.mu.Unlock()
@@ -324,9 +325,7 @@ func (c *SaverCopier) cleanOrphans(ctx context.Context) {
 // DeleteAll removes every copy (to free space).
 func (c *SaverCopier) DeleteAll(ctx context.Context) error {
 	c.Stop()
-	for i := 0; i < 50 && c.busy.Load(); i++ {
-		time.Sleep(100 * time.Millisecond)
-	}
+	c.wg.Wait() // the batch has fully stopped before files are removed
 	if _, err := c.S.DB.ExecContext(ctx, `DELETE FROM saver_copies`); err != nil {
 		return err
 	}

@@ -4,9 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
-	"time"
 	"unicode/utf8"
 )
 
@@ -144,6 +144,9 @@ type ProfilePatch struct {
 	PIN      *string `json:"pin"`
 	// DailyMinutes sets a kids profile's daily screen time (0 = no limit).
 	DailyMinutes *int `json:"daily_minutes"`
+	// CurrentPIN or Password is needed to change or remove an existing PIN.
+	CurrentPIN string `json:"current_pin"`
+	Password   string `json:"password"`
 }
 
 // UpdateProfile edits one of an account's profiles.
@@ -198,6 +201,22 @@ func (s *Service) UpdateProfile(ctx context.Context, userID, id int64, p Profile
 		}
 	}
 	if p.PIN != nil {
+		// Changing or removing a lock needs the current PIN or the account
+		// password, so one grown up cannot unlock another's profile.
+		if cur.Locked {
+			errPIN := ErrWrongPIN
+			if p.CurrentPIN != "" {
+				errPIN = s.checkPIN(ctx, id, p.CurrentPIN)
+			}
+			if errPIN != nil {
+				if p.Password == "" {
+					return cur, errPIN
+				}
+				if err := s.checkAccountPassword(ctx, userID, p.Password); err != nil {
+					return cur, err
+				}
+			}
+		}
 		var hash any
 		if *p.PIN != "" {
 			if !rePIN.MatchString(*p.PIN) {
@@ -239,8 +258,20 @@ func (s *Service) DeleteProfile(ctx context.Context, userID, id int64) error {
 			return err
 		}
 	}
-	_, err = s.DB.ExecContext(ctx, `DELETE FROM profiles WHERE id = ?`, id)
-	return err
+	// Devices watching as this profile are signed out. Otherwise a kid's
+	// tablet would be left with no profile, which counts as a grown up.
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE profile_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM profiles WHERE id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // SessionProfile returns the profile a signed in device is watching as.
@@ -253,9 +284,54 @@ func (s *Service) SessionProfile(ctx context.Context, tok string) (Profile, bool
 	return p, err == nil
 }
 
-// SelectProfile switches a signed in device to a profile. A locked
-// profile needs its PIN. Leaving a kids profile for a grown up one needs
-// the account password, so kids cannot wander into grown up profiles.
+// checkPIN verifies a profile's PIN, with guessing limits.
+func (s *Service) checkPIN(ctx context.Context, profileID int64, pin string) error {
+	if pin == "" {
+		return ErrWrongPIN
+	}
+	key := fmt.Sprintf("pin:%d", profileID)
+	if err := s.guard.begin(key, s.now()); err != nil {
+		return err
+	}
+	var h string
+	if err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(pin_hash, '') FROM profiles WHERE id = ?`, profileID).Scan(&h); err != nil {
+		return err
+	}
+	if h == "" || !VerifyPassword(h, pin) {
+		s.Log.Warn("wrong profile PIN", "profile_id", profileID)
+		return ErrWrongPIN
+	}
+	s.guard.ok(key)
+	return nil
+}
+
+// checkAccountPassword verifies the account password inside the app, with
+// guessing limits (shared with changing the password).
+func (s *Service) checkAccountPassword(ctx context.Context, userID int64, password string) error {
+	if password == "" {
+		return ErrNeedPassword
+	}
+	key := fmt.Sprintf("pw:%d", userID)
+	if err := s.guard.begin(key, s.now()); err != nil {
+		return err
+	}
+	var h string
+	if err := s.DB.QueryRowContext(ctx, `SELECT password_hash FROM users WHERE id = ?`, userID).Scan(&h); err != nil {
+		return err
+	}
+	if !VerifyPassword(h, password) {
+		s.Log.Warn("wrong account password when leaving a kids profile", "user_id", userID)
+		return ErrWrongPassword
+	}
+	s.guard.ok(key)
+	return nil
+}
+
+// SelectProfile switches a signed in device to a profile.
+//   - A locked (PIN) profile needs its PIN.
+//   - Leaving a kids profile for any other profile needs the account
+//     password (or the PIN of a locked grown up profile), so kids cannot
+//     wander into a grown up's or an older sibling's profile.
 func (s *Service) SelectProfile(ctx context.Context, tok string, u User, profileID int64, pin, password string) (Profile, error) {
 	target, err := s.GetProfile(ctx, profileID)
 	if err != nil || target.UserID != u.ID {
@@ -263,29 +339,15 @@ func (s *Service) SelectProfile(ctx context.Context, tok string, u User, profile
 	}
 	cur, hasCur := s.SessionProfile(ctx, tok)
 	switch {
-	case target.Locked && cur.ID != target.ID:
-		var h string
-		if err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(pin_hash, '') FROM profiles WHERE id = ?`, target.ID).Scan(&h); err != nil {
+	case hasCur && cur.ID == target.ID:
+		// Already here.
+	case target.Locked:
+		if err := s.checkPIN(ctx, target.ID, pin); err != nil {
 			return Profile{}, err
 		}
-		if pin == "" {
-			return Profile{}, ErrWrongPIN
-		}
-		if !VerifyPassword(h, pin) {
-			time.Sleep(400 * time.Millisecond) // slow down guessing
-			return Profile{}, ErrWrongPIN
-		}
-	case hasCur && cur.Kids && !target.Kids:
-		if password == "" {
-			return Profile{}, ErrNeedPassword
-		}
-		var h string
-		if err := s.DB.QueryRowContext(ctx, `SELECT password_hash FROM users WHERE id = ?`, u.ID).Scan(&h); err != nil {
+	case hasCur && cur.Kids:
+		if err := s.checkAccountPassword(ctx, u.ID, password); err != nil {
 			return Profile{}, err
-		}
-		if !VerifyPassword(h, password) {
-			time.Sleep(400 * time.Millisecond)
-			return Profile{}, ErrWrongPassword
 		}
 	}
 	if _, err := s.DB.ExecContext(ctx, `UPDATE sessions SET profile_id = ? WHERE token_hash = ?`, target.ID, hashToken(tok)); err != nil {
@@ -295,11 +357,17 @@ func (s *Service) SelectProfile(ctx context.Context, tok string, u User, profile
 }
 
 // CanManageProfiles reports whether this device may add, change or remove
-// profiles: when it is watching as a grown up, or has just signed in and
-// not picked anyone yet.
+// profiles: when it is watching as a grown up, or has just signed in to an
+// account that has a grown up profile and not picked anyone yet. An account
+// with only kids profiles (an old kids login) is managed by nobody here.
 func (s *Service) CanManageProfiles(ctx context.Context, tok string) bool {
-	cur, ok := s.SessionProfile(ctx, tok)
-	return !ok || !cur.Kids
+	if cur, ok := s.SessionProfile(ctx, tok); ok {
+		return !cur.Kids
+	}
+	var n int
+	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM profiles p JOIN sessions s ON s.user_id = p.user_id
+		WHERE s.token_hash = ? AND p.kids = 0`, hashToken(tok)).Scan(&n)
+	return err == nil && n > 0
 }
 
 // Device is one place an account is signed in.

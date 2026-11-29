@@ -65,7 +65,7 @@ func (d Deps) settings() (settingsOut, error) {
 func (d Deps) getSettings(w http.ResponseWriter, r *http.Request) {
 	out, err := d.settings()
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -115,7 +115,7 @@ func (d Deps) updateSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	})
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	if body.TMDBKey != nil && d.Metadata != nil && d.Metadata.Client != nil {
@@ -126,7 +126,7 @@ func (d Deps) updateSettings(w http.ResponseWriter, r *http.Request) {
 				ctx = context.Background()
 			}
 			if _, err := d.Metadata.StartJob(ctx); err != nil && !errors.Is(err, metadata.ErrBusy) {
-				WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+				d.internalError(w, r, err)
 				return
 			}
 		}
@@ -160,7 +160,7 @@ func (d Deps) deleteSaverCopies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := d.Saver.DeleteAll(r.Context()); err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	d.getSettings(w, r)

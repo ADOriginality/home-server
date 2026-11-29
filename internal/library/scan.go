@@ -115,7 +115,7 @@ func (s *Scanner) scan(ctx context.Context) (Result, error) {
 	start := time.Now()
 	var res Result
 
-	found, err := s.walk(ctx)
+	found, unreadable, err := s.walk(ctx)
 	if err != nil {
 		return res, err
 	}
@@ -135,6 +135,25 @@ func (s *Scanner) scan(ctx context.Context) (Result, error) {
 	for rel, e := range existing {
 		if _, ok := foundByRel[rel]; !ok {
 			gone[rel] = e
+		}
+	}
+	// A folder that could not be read (a loose cable, a drive hiccup) says
+	// nothing about its files: keep them, with their watch progress and
+	// kids rules, and look again on the next scan.
+	if len(unreadable) > 0 {
+		kept := 0
+		for rel := range gone {
+			for _, u := range unreadable {
+				if rel == u || strings.HasPrefix(rel, u+"/") {
+					delete(gone, rel)
+					kept++
+					break
+				}
+			}
+		}
+		if kept > 0 {
+			s.log().Warn("part of the library could not be read; keeping its entries until the next scan",
+				"folders", unreadable, "files_kept", kept)
 		}
 	}
 	// A vanished file and a new file with the same size and mtime is a
@@ -216,8 +235,16 @@ func skipName(name string) bool {
 	return false
 }
 
-func (s *Scanner) walk(ctx context.Context) ([]foundFile, error) {
+// walk lists the video files in the library folders. It also returns the
+// folders (relative to the drive root) it could not read.
+func (s *Scanner) walk(ctx context.Context) ([]foundFile, []string, error) {
 	var out []foundFile
+	var unreadable []string
+	bad := func(p string) {
+		if rel, err := s.Paths.Rel(p); err == nil {
+			unreadable = append(unreadable, rel)
+		}
+	}
 	for _, lib := range []struct {
 		kind Kind
 		rel  string
@@ -227,14 +254,19 @@ func (s *Scanner) walk(ctx context.Context) ([]foundFile, error) {
 		}
 		root, err := s.Paths.Abs(lib.rel)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
+		// The library folders are created at startup, so a missing one
+		// means the drive is not answering, not that everything was deleted.
+		if _, err := os.Stat(root); err != nil {
+			s.log().Warn("library folder is not readable", "folder", lib.rel, "err", err)
+			unreadable = append(unreadable, path.Clean(filepath.ToSlash(lib.rel)))
 			continue
 		}
 		err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				s.log().Warn("cannot read during scan", "path", p, "err", err)
+				bad(p)
 				if d != nil && d.IsDir() {
 					return fs.SkipDir
 				}
@@ -257,6 +289,7 @@ func (s *Scanner) walk(ctx context.Context) ([]foundFile, error) {
 			}
 			info, err := d.Info()
 			if err != nil {
+				bad(p)
 				return nil
 			}
 			rel, err := s.Paths.Rel(p)
@@ -275,10 +308,10 @@ func (s *Scanner) walk(ctx context.Context) ([]foundFile, error) {
 			return nil
 		})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return out, nil
+	return out, unreadable, nil
 }
 
 func (s *Scanner) loadExisting(ctx context.Context) (map[string]existingFile, error) {
@@ -349,12 +382,23 @@ type txCache struct {
 	// videoTail is a name ending every video in a collection shares
 	// (" _ BREATH - A 30 Day Yoga Journey"), dropped from episode names.
 	videoTail map[string]string
+	// sidecar is each video's title and description from its sidecar files.
+	sidecar map[string][2]string
 }
 
 func (s *Scanner) apply(ctx context.Context, found []foundFile, gone map[string]existingFile,
 	renames map[string]int64, probes map[string]probeOutcome, res *Result) error {
 
 	now := time.Now().UTC().Format(time.RFC3339)
+	// Read the little files next to videos before taking the database, so
+	// a slow drive never makes people who are watching wait.
+	sidecars := map[string][2]string{}
+	for i := range found {
+		if found[i].kind == KindVideo {
+			name, desc := videoSidecar(found[i].abs)
+			sidecars[found[i].rel] = [2]string{name, desc}
+		}
+	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -372,7 +416,7 @@ func (s *Scanner) apply(ctx context.Context, found []foundFile, gone map[string]
 		}
 	}
 
-	cache := txCache{titles: map[string]int64{}, seasons: map[[2]int64]int64{}, videoNumber: videoNumbers(found), videoTail: videoTails(found)}
+	cache := txCache{titles: map[string]int64{}, seasons: map[[2]int64]int64{}, videoNumber: videoNumbers(found), videoTail: videoTails(found), sidecar: sidecars}
 	for i := range found {
 		f := &found[i]
 		link, err := s.link(ctx, tx, &cache, f, now)
@@ -499,7 +543,7 @@ func (s *Scanner) link(ctx context.Context, tx *sql.Tx, c *txCache, f *foundFile
 		if err != nil {
 			return l, err
 		}
-		name, desc := videoSidecar(f.abs)
+		name, desc := c.sidecar[f.rel][0], c.sidecar[f.rel][1]
 		if name == "" {
 			name = v.Title
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -78,7 +79,7 @@ func (d Deps) profilesState(r *http.Request) (profilesOut, error) {
 func (d Deps) listProfiles(w http.ResponseWriter, r *http.Request) {
 	out, err := d.profilesState(r)
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -86,9 +87,13 @@ func (d Deps) listProfiles(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeProfileError(w http.ResponseWriter, err error) {
+	var tooMany *auth.TooManyTriesError
 	switch {
 	case errors.Is(err, auth.ErrNotFound):
 		WriteError(w, http.StatusNotFound, "not_found", "no such profile")
+	case errors.As(err, &tooMany):
+		w.Header().Set("Retry-After", strconv.Itoa(int(time.Until(tooMany.Until).Seconds())+1))
+		WriteError(w, http.StatusTooManyRequests, "too_many_tries", err.Error())
 	case errors.Is(err, auth.ErrWrongPIN):
 		WriteError(w, http.StatusForbidden, "wrong_pin", err.Error())
 	case errors.Is(err, auth.ErrNeedPassword):
@@ -102,7 +107,7 @@ func writeProfileError(w http.ResponseWriter, err error) {
 		errors.Is(err, auth.ErrBadLimit):
 		WriteError(w, http.StatusBadRequest, "invalid", err.Error())
 	default:
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		WriteError(w, http.StatusInternalServerError, "internal", "Something went wrong on the server. Try again.")
 	}
 }
 
@@ -220,9 +225,14 @@ func (d Deps) profileHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// A grown up's locked profile keeps its history to itself.
+	if cur, ok := d.Auth.SessionProfile(r.Context(), sessionToken(r.Context())); p.Locked && (!ok || cur.ID != p.ID) {
+		WriteError(w, http.StatusForbidden, "locked", "That profile is locked with a PIN. Switch to it to see its history.")
+		return
+	}
 	list, err := d.Library.History(r.Context(), p.ID, 100)
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -239,7 +249,7 @@ func (d Deps) resetScreenTime(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := d.Library.ResetScreenTime(r.Context(), p.ID, time.Now()); err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	d.listProfiles(w, r)
@@ -272,7 +282,7 @@ func (d Deps) listDevices(w http.ResponseWriter, r *http.Request) {
 	u, _ := CurrentUser(r.Context())
 	list, err := d.Auth.Devices(r.Context(), u.ID, sessionToken(r.Context()))
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		d.internalError(w, r, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")

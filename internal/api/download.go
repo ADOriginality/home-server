@@ -41,6 +41,9 @@ func (d Deps) downloadLink(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
 		return
 	}
+	if d.timeUp(w, r, v) {
+		return
+	}
 	tok := d.Signer.Sign(v.Profile, fmt.Sprintf("download:%d", id))
 	out := map[string]any{
 		"url":      fmt.Sprintf("/api/v1/download/%d?t=%s", id, tok),
@@ -79,6 +82,9 @@ func (d Deps) download(w http.ResponseWriter, r *http.Request) {
 	pf, err := d.Library.GetPlayFile(r.Context(), id)
 	if err != nil || d.kidsBlocked(r, v, id) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
+		return
+	}
+	if d.timeUp(w, r, v) {
 		return
 	}
 	if r.URL.Query().Get("q") == "saver" {

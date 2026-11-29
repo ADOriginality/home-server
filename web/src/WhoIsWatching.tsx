@@ -42,6 +42,8 @@ export default function WhoIsWatching({
   const [editing, setEditing] = useState<Profile | "new" | null>(null);
   const [ask, setAsk] = useState<{ p: Profile; kind: "pin" | "password" } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Counts wrong answers so the PIN pad starts clean after each one.
+  const [tries, setTries] = useState(0);
 
   const load = useCallback(() => fetchProfiles().then(setSt, (e) => setError(errorMessage(e))), []);
   useEffect(() => {
@@ -63,6 +65,7 @@ export default function WhoIsWatching({
       setAsk(null);
       onChosen();
     } catch (e) {
+      setTries((n) => n + 1);
       if (e instanceof ApiError && e.code === "need_password") setAsk({ p, kind: "password" });
       else if (e instanceof ApiError && (e.code === "wrong_pin" || e.code === "wrong_password")) {
         setAsk({ p, kind: e.code === "wrong_pin" ? "pin" : "password" });
@@ -166,6 +169,7 @@ export default function WhoIsWatching({
       )}
       {ask && (
         <Unlock
+          key={`${ask.kind}-${tries}`}
           profile={ask.p}
           kind={ask.kind}
           error={error}
@@ -235,8 +239,6 @@ function Unlock({
   onSubmit: (secret: string) => void;
 }) {
   const [value, setValue] = useState("");
-  // A wrong answer clears the pad for another try.
-  useEffect(() => setValue(""), [error]);
   const press = (d: string) => {
     if (value.length >= 4) return; // already sent: wait for the answer
     const next = value + d;
@@ -319,6 +321,7 @@ function ProfileEditor({ profile, used, onClose, onSaved }: { profile: Profile |
   // A new profile starts with a color nobody on the account has yet.
   const [color, setColor] = useState(profile?.color ?? Math.max(0, PALETTE.findIndex((_, i) => !used.includes(i))));
   const [pin, setPin] = useState("");
+  const [currentPin, setCurrentPin] = useState("");
   const [limit, setLimit] = useState(profile?.daily_minutes ?? 0);
   const [history, setHistory] = useState<{ history: HistoryItem[]; today_minutes: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -345,7 +348,10 @@ function ProfileEditor({ profile, used, onClose, onSaved }: { profile: Profile |
         return kids && limit > 0 && mine ? updateProfile(mine.id, { daily_minutes: limit }) : made;
       }
       const patch: Parameters<typeof updateProfile>[1] = { name, kids, maturity, color, daily_minutes: kids ? limit : 0 };
-      if (!kids && pin) patch.pin = pin;
+      if (!kids && pin) {
+        patch.pin = pin;
+        patch.current_pin = currentPin;
+      }
       return updateProfile(profile.id, patch);
     });
   };
@@ -425,7 +431,18 @@ function ProfileEditor({ profile, used, onClose, onSaved }: { profile: Profile |
             <span className="mb-2 block text-sm text-zinc-400">
               {profile.locked ? "This profile is locked with a PIN." : "Lock this profile with a PIN so kids cannot open it."}
             </span>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              {profile.locked && (
+                <input
+                  inputMode="numeric"
+                  maxLength={4}
+                  placeholder="Current PIN"
+                  aria-label="Current PIN"
+                  value={currentPin}
+                  onChange={(e) => setCurrentPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                  className="min-h-12 w-36 rounded-xl bg-black/30 px-3.5 text-center text-lg text-zinc-100 ring-1 ring-white/15 focus:ring-2 focus:ring-red-500 focus:outline-none"
+                />
+              )}
               <input
                 inputMode="numeric"
                 pattern="[0-9]{4}"
@@ -437,7 +454,7 @@ function ProfileEditor({ profile, used, onClose, onSaved }: { profile: Profile |
                 className="min-h-12 w-36 rounded-xl bg-black/30 px-3.5 text-center text-lg tracking-[0.4em] text-zinc-100 ring-1 ring-white/15 focus:ring-2 focus:ring-red-500 focus:outline-none"
               />
               {profile.locked && (
-                <Button type="button" variant="plain" disabled={busy} onClick={() => void run(() => updateProfile(profile.id, { pin: "" }))}>
+                <Button type="button" variant="plain" disabled={busy || currentPin.length !== 4} onClick={() => void run(() => updateProfile(profile.id, { pin: "", current_pin: currentPin }))}>
                   Remove PIN
                 </Button>
               )}

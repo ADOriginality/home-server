@@ -393,3 +393,42 @@ func TestTrackWatchingAddsUpPlayTime(t *testing.T) {
 		t.Fatalf("after reset %v", got)
 	}
 }
+
+// A drive hiccup must not wipe the library, watch progress or kids rules.
+func TestScanKeepsEntriesWhenFolderUnreadable(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.write("Media/Movies/Up (2009)/Up (2009).mp4", "up")
+	f.write("Media/Shows/Bluey (2018)/Season 01/S01E01.mp4", "b")
+	f.scan()
+	u := f.user("dad")
+	var upFile, upTitle int64
+	f.db.QueryRow(`SELECT id, title_id FROM media_files WHERE rel_path LIKE '%Up%'`).Scan(&upFile, &upTitle)
+	f.s.SaveProgress(ctx, u.Profile, upFile, 30, 100)
+	f.s.SetKidsRule(ctx, u.Account, upTitle, "deny")
+
+	// The Movies folder vanishes for a moment (cable wiggle).
+	movies := filepath.Join(f.paths.Root, "Media/Movies")
+	os.Rename(movies, movies+".away")
+	f.scan()
+	var n int
+	f.db.QueryRow(`SELECT COUNT(*) FROM media_files`).Scan(&n)
+	if n != 2 {
+		t.Fatalf("files after glitch: %d, want 2", n)
+	}
+	if rule, _, _ := f.s.KidsRule(ctx, u, upTitle); rule != "deny" {
+		t.Fatalf("kids rule lost: %q", rule)
+	}
+	if p, _ := f.s.ProgressFor(ctx, u.Profile); p[upFile].PositionS != 30 {
+		t.Fatalf("progress lost: %+v", p)
+	}
+	// Back again: nothing changed. Then a real delete is still noticed.
+	os.Rename(movies+".away", movies)
+	f.scan()
+	os.RemoveAll(filepath.Join(movies, "Up (2009)"))
+	f.scan()
+	f.db.QueryRow(`SELECT COUNT(*) FROM media_files`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("files after a real delete: %d, want 1", n)
+	}
+}

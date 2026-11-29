@@ -5,6 +5,8 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 	"os"
 	"time"
@@ -27,6 +29,7 @@ type Deps struct {
 	Library  *library.Scanner
 	Metadata *metadata.Worker
 	Saver    *library.SaverCopier // data saver copies; may be nil
+	Log      *slog.Logger         // may be nil
 	Auth     *auth.Service
 	Signer   *auth.Signer
 	Remote   RemoteControl
@@ -85,14 +88,12 @@ func Router(d Deps) http.Handler {
 			r.Get("/profiles/{id}/history", d.profileHistory)
 			r.Post("/profiles/{id}/screen-time/reset", d.resetScreenTime)
 		}
-		if d.Library != nil {
-			r.Get("/images/{kind}/{id}", d.serveImage)
-		}
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(requireUser)
 		r.Use(d.requireProfile)
 		if d.Library != nil {
+			r.Get("/images/{kind}/{id}", d.serveImage)
 			r.Get("/home", d.home)
 			r.Get("/titles", d.browse)
 			r.Get("/genres", d.genres)
@@ -200,4 +201,21 @@ func WriteError(w http.ResponseWriter, status int, code, message string) {
 	WriteJSON(w, status, map[string]any{
 		"error": map[string]string{"code": code, "message": message},
 	})
+}
+
+// logWarn writes to the app log when one is set up.
+func (d Deps) logWarn(msg string, args ...any) {
+	if d.Log != nil {
+		d.Log.Warn(msg, args...)
+	}
+}
+
+// internalError logs the real problem and tells the browser only that
+// something went wrong, so file paths and database details stay private.
+func (d Deps) internalError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, context.Canceled) {
+		return // the viewer went away
+	}
+	d.logWarn("request failed", "path", r.URL.Path, "err", err)
+	WriteError(w, http.StatusInternalServerError, "internal", "Something went wrong on the server. Try again; the log in Admin has the details.")
 }
