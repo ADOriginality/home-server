@@ -493,3 +493,32 @@ func TestRemoteOnlyDataSaver(t *testing.T) {
 		t.Fatalf("away from home: %q", rec.Body)
 	}
 }
+
+// Remembered stream links must not outlive a rule change.
+func TestRuleChangeAppliesToLinksInUse(t *testing.T) {
+	h, s, paths := newLibraryAPI(t)
+	dir := filepath.Join(paths.Media, "Videos", "Kids", "Songs")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "One.mp4"), []byte("kids video"), 0o644)
+	s.Scan(context.Background())
+	var fileID, titleID int64
+	s.DB.QueryRow(`SELECT id, title_id FROM media_files`).Scan(&fileID, &titleID)
+	fid, tid := strconv.FormatInt(fileID, 10), strconv.FormatInt(titleID, 10)
+	ids := profileIDs(t, asAdmin(h, "POST", "/profiles", `{"name":"Kid","kids":true}`).Body.Bytes())
+	asAdmin(h, "POST", "/profiles/"+ids["Kid"]+"/select", `{}`)
+	var pb struct{ URL string }
+	json.Unmarshal(asAdmin(h, "GET", "/media/"+fid+"/playback", "").Body.Bytes(), &pb)
+	link := strings.TrimPrefix(pb.URL, "/api/v1")
+	for i := 0; i < 3; i++ { // the second and third are served from memory
+		if rec := send(h, "GET", link, local, "", nil); rec.Code != 200 || rec.Body.String() != "kids video" {
+			t.Fatalf("stream %d: %d %q", i, rec.Code, rec.Body)
+		}
+	}
+	asAdmin(h, "POST", "/profiles/"+ids["anthony"]+"/select", `{"password":"`+adminPW+`"}`)
+	if rec := asAdmin(h, "POST", "/titles/"+tid+"/kids", `{"kids":"deny"}`); rec.Code != 204 {
+		t.Fatalf("deny: %d", rec.Code)
+	}
+	if rec := send(h, "GET", link, local, "", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("hidden title still streams on an old link: %d", rec.Code)
+	}
+}

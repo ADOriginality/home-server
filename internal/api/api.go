@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -30,9 +31,11 @@ type Deps struct {
 	Metadata *metadata.Worker
 	Saver    *library.SaverCopier // data saver copies; may be nil
 	Log      *slog.Logger         // may be nil
-	Auth     *auth.Service
-	Signer   *auth.Signer
-	Remote   RemoteControl
+	// streams remembers checked stream links for a few seconds (set by Router).
+	streams *streamCache
+	Auth    *auth.Service
+	Signer  *auth.Signer
+	Remote  RemoteControl
 	// Config is the configuration DriveFlix started with; settings saved
 	// later that only apply after a restart are compared against it.
 	Config config.Config
@@ -53,7 +56,18 @@ type Deps struct {
 // role. Every state changing call needs X-Requested-With (CSRF guard,
 // together with SameSite=Strict cookies).
 func Router(d Deps) http.Handler {
+	d.streams = newStreamCache()
 	r := chi.NewRouter()
+	// Any change (profiles, kids rules, settings, a scan) drops remembered
+	// stream links, so new rules apply to the very next request.
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !strings.Contains(r.URL.Path, "/progress/") {
+				d.streams.Clear()
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	})

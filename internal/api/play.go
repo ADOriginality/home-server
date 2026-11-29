@@ -309,34 +309,69 @@ func (d Deps) streamFile(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, "bad_request", "invalid file id")
 		return
 	}
+	// The data saver copy when asked for, and always away from home when
+	// the admin has turned full quality off there.
+	home := atHome(r)
+	saver := r.URL.Query().Get("q") == "saver" || (d.Saver != nil && d.Saver.RemoteOnly.Load() && !home)
+	key := fmt.Sprintf("%s|%d|%t", r.URL.Query().Get("t"), id, saver)
+	g, cached := d.streams.get(key, time.Now())
+	if !cached {
+		var keep bool
+		if g, keep, ok = d.grantStream(w, r, id, saver); !ok {
+			return
+		}
+		if keep {
+			d.streams.put(key, g)
+		}
+	}
+	// Away from home, send only a few times faster than the video plays.
+	var pace float64
+	if !home {
+		pace = g.durationS
+	}
+	if !d.sendFile(w, r, g.abs, g.contentType, "", pace) && cached {
+		d.streams.drop(key) // the file moved: check again next time
+	}
+}
+
+// grantStream does the full checks for a stream link: the signature, the
+// account, kids rules and screen time. keep is false when the answer must
+// not be remembered (a profile with a daily time limit).
+func (d Deps) grantStream(w http.ResponseWriter, r *http.Request, id int64, saver bool) (g streamGrant, keep, ok bool) {
 	_, v, err := d.verifyMediaToken(r, fmt.Sprintf("stream:%d", id))
 	if err != nil {
 		WriteError(w, http.StatusForbidden, "bad_token", err.Error())
-		return
+		return g, false, false
 	}
 	if d.kidsBlocked(r, v, id) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
-		return
+		return g, false, false
 	}
 	// Out of screen time: the video stops loading too.
 	if d.timeUp(w, r, v) {
-		return
+		return g, false, false
 	}
 	pf, err := d.Library.GetPlayFile(r.Context(), id)
 	if err != nil {
 		WriteError(w, http.StatusNotFound, "not_found", "no such file")
-		return
+		return g, false, false
 	}
-	// The data saver copy when asked for, and always away from home when
-	// the admin has turned full quality off there.
-	forced := d.Saver != nil && d.Saver.RemoteOnly.Load() && !atHome(r)
-	if r.URL.Query().Get("q") == "saver" || forced {
-		if cp, ok := d.Library.SaverCopy(r.Context(), id); ok && !cp.Original {
-			d.serveFile(w, r, cp.Abs, "video/mp4", "")
-			return
+	g = streamGrant{durationS: pf.DurationS, at: time.Now()}
+	if saver {
+		if cp, found := d.Library.SaverCopy(r.Context(), id); found && !cp.Original {
+			g.abs, g.contentType = cp.Abs, "video/mp4"
 		}
 	}
-	d.serveMedia(w, r, pf, "")
+	if g.abs == "" {
+		abs, err := d.mediaPath(pf.RelPath)
+		if err != nil {
+			WriteError(w, http.StatusForbidden, "forbidden", "path not allowed")
+			return g, false, false
+		}
+		g.abs, g.contentType = abs, stream.ContentType(pf.RelPath)
+	}
+	_, limited := d.timeLeft(r, v)
+	return g, !limited, true
 }
 
 // atHome reports whether a request comes from this PC or the home
@@ -363,23 +398,37 @@ func (d Deps) serveMedia(w http.ResponseWriter, r *http.Request, pf library.Play
 // serveFile sends a file with Range support. abs must already be checked
 // to be inside Media or data.
 func (d Deps) serveFile(w http.ResponseWriter, r *http.Request, abs, contentType, attachment string) {
+	d.sendFile(w, r, abs, contentType, attachment, 0)
+}
+
+// sendFile is serveFile with pacing: paceDurationS > 0 sends the file only
+// a few times faster than a video of that length plays. It reports whether
+// the file could be opened.
+func (d Deps) sendFile(w http.ResponseWriter, r *http.Request, abs, contentType, attachment string, paceDurationS float64) bool {
 	f, err := os.Open(abs)
 	if err != nil {
 		WriteError(w, http.StatusNotFound, "not_found", "the file is missing from the drive")
-		return
+		return false
 	}
 	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil || fi.IsDir() {
 		WriteError(w, http.StatusNotFound, "not_found", "the file is missing from the drive")
-		return
+		return false
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "private, max-age=3600")
 	if attachment != "" {
 		w.Header().Set("Content-Disposition", contentDisposition(attachment))
 	}
-	http.ServeContent(w, r, filepath.Base(abs), fi.ModTime(), f)
+	if rate, burst := paceRate(fi.Size(), paceDurationS); rate > 0 {
+		w = newPacedWriter(w, r.Context(), rate, burst)
+	}
+	// Big reads keep a USB drive from seeking between several viewers.
+	ra := newReadAhead(f, fi.Size())
+	defer ra.release()
+	http.ServeContent(w, r, filepath.Base(abs), fi.ModTime(), ra)
+	return true
 }
 
 // contentDisposition builds an attachment header safe for any file name.
