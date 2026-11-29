@@ -544,3 +544,17 @@ it is older, the drive still has an old DriveFlix.exe and none of this shows.
       not readable through them.
 - [ ] Shows and Movies: the three pickers read "All genres", "Show all" and
       "A to Z" with nothing cut off.
+
+## Player on the phone (Nov 29)
+
+- [ ] Play a video on the iPhone: it stays in the DriveFlix player. Apple's
+      own player never takes over, with the phone upright or sideways.
+- [ ] Upright: one row of controls (play, time, settings, next). Skip back
+      and forward sit either side of the big play button.
+- [ ] Tap the gear: the menu is a sheet across the screen, fully visible,
+      with Quality, Speed and Sleep timer. Nothing hangs off the left edge.
+- [ ] Change quality upright and sideways: the video carries on from the
+      same place.
+- [ ] Turn the phone sideways: the picture fills the screen with the same
+      controls.
+- [ ] No strip of grey under the player.

@@ -32,6 +32,9 @@ function browserCaps(): string {
 type FsVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
 type Menu = "" | "subs" | "speed" | "settings";
 
+// Full screen for the page itself. iPhones only offer it for their own video
+// player, which would take over from this one, so there it is never used.
+const canFullscreen = typeof document !== "undefined" && typeof document.documentElement.requestFullscreen === "function";
 const pipSupported = typeof document !== "undefined" && "pictureInPictureEnabled" in document && document.pictureInPictureEnabled;
 
 /**
@@ -86,6 +89,12 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
   const tapTimer = useRef<number | undefined>(undefined);
 
   // Load the video's details whenever the file changes.
+  // Black behind the player, so no strip of the page shows under it on
+  // phones whose bars change size.
+  useEffect(() => {
+    document.documentElement.classList.add("player-open");
+    return () => document.documentElement.classList.remove("player-open");
+  }, []);
   useEffect(() => {
     let live = true;
     // The previous video stays on screen until the next one is ready, so
@@ -276,10 +285,11 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
   }, []);
 
   const fullscreen = useCallback(() => {
-    const v = video.current;
     if (document.fullscreenElement) void document.exitFullscreen();
-    else if (box.current?.requestFullscreen) void box.current.requestFullscreen().catch(() => v?.webkitEnterFullscreen?.());
-    else v?.webkitEnterFullscreen?.(); // iPhone
+    else if (box.current?.requestFullscreen) void box.current.requestFullscreen().catch(() => undefined);
+    // iPhone has no full screen for pages, only for its own video player,
+    // which would replace these controls. There the player already fills
+    // the screen and turning the phone sideways gives the wide picture.
   }, []);
 
   const goNext = useCallback(() => {
@@ -476,7 +486,11 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
   const nextCard = stopped === "" && showNextCard(time, duration, !!pb.next) && autoplay && sleep !== "end";
   const hasQuality = !!pb.saver_url && !!pb.url && pb.saver_url !== pb.url;
   const shown = controls || !playing;
-  const menuBox = "glass-strong glass-menu pop-in absolute right-0 bottom-14 max-h-[60vh] overflow-y-auto rounded-2xl text-sm";
+  // On a phone the menus are a sheet across the screen just above the
+  // controls (wherever their button sits); on bigger screens they hang
+  // off their button.
+  const menuBox =
+    "glass-strong glass-menu pop-in fixed inset-x-3 bottom-[calc(7.25rem+env(safe-area-inset-bottom))] z-40 max-h-[55vh] overflow-y-auto rounded-2xl text-sm sm:absolute sm:inset-x-auto sm:right-0 sm:bottom-14 sm:max-h-[60vh]";
   const item = (active: boolean) => `block min-h-11 w-full px-4 py-2 text-left hover:bg-white/10 ${active ? "font-semibold text-white" : "text-zinc-300"}`;
 
   return (
@@ -578,7 +592,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
         </div>
       )}
 
-      {!playing && !buffering && stopped === "" && (
+      {!playing && !buffering && stopped === "" && menu === "" && (
         <button
           type="button"
           aria-label="Play"
@@ -587,6 +601,30 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
         >
           <PlayIcon className="ml-1 size-10 text-white" />
         </button>
+      )}
+
+      {/* Phones: skip back and forward sit either side of the middle while
+          the controls are showing (a double tap on either side works too). */}
+      {shown && stopped === "" && menu === "" && (
+        <div className="pointer-events-none absolute inset-x-0 top-1/2 z-30 flex -translate-y-1/2 justify-between px-[9%] sm:hidden">
+          {([-10, 10] as const).map((d) => (
+            <button
+              key={d}
+              type="button"
+              aria-label={d < 0 ? "Back 10 seconds" : "Forward 10 seconds"}
+              onClick={() => {
+                seekBy(d);
+                poke();
+              }}
+              className="glass-pill press pointer-events-auto flex size-14 items-center justify-center"
+            >
+              <svg viewBox="0 0 24 24" className="size-8" aria-hidden="true">
+                <text x="12" y="16" textAnchor="middle" fontSize="8" fontWeight="bold" fill="currentColor">10</text>
+                <path d={d < 0 ? "M4 12a8 8 0 1 0 3-6.2M7 2.5v3.6h3.6" : "M20 12a8 8 0 1 1-3-6.2M17 2.5v3.6h-3.6"} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          ))}
+        </div>
       )}
 
       {(stopped === "ask" || stopped === "sleep" || stopped === "ended") && (
@@ -700,7 +738,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
               }}
             />
           </div>
-          <div className="flex flex-wrap items-center gap-1 sm:gap-2">
+          <div className="flex items-center gap-1 sm:flex-wrap sm:gap-2">
             <CtrlButton big={kids} label={playing ? "Pause" : "Play"} onClick={toggle}>
               {playing ? (
                 <path d="M7 5h3v14H7zM14 5h3v14h-3z" fill="currentColor" />
@@ -708,18 +746,22 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
                 <path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11.04-6.86a1 1 0 0 0 0-1.72L9.5 4.28A1 1 0 0 0 8 5.14z" fill="currentColor" />
               )}
             </CtrlButton>
-            <CtrlButton big={kids} label="Back 10 seconds" onClick={() => seekBy(-10)}>
-              <text x="12" y="16" textAnchor="middle" fontSize="9" fill="currentColor">-10</text>
-              <path d="M4 12a8 8 0 1 0 3-6.2" fill="none" stroke="currentColor" strokeWidth="1.5" />
-            </CtrlButton>
-            <CtrlButton big={kids} label="Forward 10 seconds" onClick={() => seekBy(10)}>
-              <text x="12" y="16" textAnchor="middle" fontSize="9" fill="currentColor">+10</text>
-              <path d="M20 12a8 8 0 1 1-3-6.2" fill="none" stroke="currentColor" strokeWidth="1.5" />
-            </CtrlButton>
-            <CtrlButton big={kids} label={muted ? "Unmute" : "Mute"} onClick={() => video.current && (video.current.muted = !video.current.muted)}>
-              <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" />
-              {muted || volume === 0 ? <path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" strokeWidth="2" /> : <path d="M16 8a5 5 0 0 1 0 8" stroke="currentColor" strokeWidth="2" fill="none" />}
-            </CtrlButton>
+            {/* Phones keep one tidy row: skipping moves next to the big
+                play button, and the phone's own buttons set the volume. */}
+            <span className="hidden sm:contents">
+              <CtrlButton big={kids} label="Back 10 seconds" onClick={() => seekBy(-10)}>
+                <text x="12" y="16" textAnchor="middle" fontSize="9" fill="currentColor">-10</text>
+                <path d="M4 12a8 8 0 1 0 3-6.2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+              </CtrlButton>
+              <CtrlButton big={kids} label="Forward 10 seconds" onClick={() => seekBy(10)}>
+                <text x="12" y="16" textAnchor="middle" fontSize="9" fill="currentColor">+10</text>
+                <path d="M20 12a8 8 0 1 1-3-6.2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+              </CtrlButton>
+              <CtrlButton big={kids} label={muted ? "Unmute" : "Mute"} onClick={() => video.current && (video.current.muted = !video.current.muted)}>
+                <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" />
+                {muted || volume === 0 ? <path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" strokeWidth="2" /> : <path d="M16 8a5 5 0 0 1 0 8" stroke="currentColor" strokeWidth="2" fill="none" />}
+              </CtrlButton>
+            </span>
             <input
               type="range"
               aria-label="Volume"
@@ -735,7 +777,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
               className="scrub hidden h-11 w-24 sm:block"
               style={{ ["--played" as string]: `${(muted ? 0 : volume) * 100}%`, ["--buffered" as string]: "0%" }}
             />
-            <span className="ml-1 text-sm tabular-nums text-zinc-300">
+            <span className="ml-1 text-sm whitespace-nowrap tabular-nums text-zinc-300">
               {formatTime(time)} / {formatTime(duration)}
             </span>
             <span className="flex-1" />
@@ -746,7 +788,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
                   <text x="12" y="15" textAnchor="middle" fontSize="7" fontWeight="bold" fill="currentColor">CC</text>
                 </CtrlButton>
                 {menu === "subs" && (
-                  <ul className={`${menuBox} w-56`}>
+                  <ul className={`${menuBox} sm:w-56`}>
                     {[{ id: "off", label: "Off" }, ...pb.subtitles].map((s) => (
                       <li key={s.id}>
                         <button
@@ -776,7 +818,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
                 />
               </CtrlButton>
               {menu === "settings" && (
-                <div className={`${menuBox} w-72`}>
+                <div className={`${menuBox} sm:w-72`}>
                   {hasQuality && !kids && (
                     <>
                       <p className="px-4 pt-3 pb-1 text-xs font-semibold tracking-wide text-zinc-500 uppercase">Quality</p>
@@ -796,6 +838,24 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
                     </>
                   )}
                   {pb.saver_only && <p className="px-4 pt-3 text-xs text-zinc-500">Away from home this plays in data saver quality.</p>}
+                  {!kids && (
+                    <div className="sm:hidden">
+                      <p className="px-4 pt-3 pb-1 text-xs font-semibold tracking-wide text-zinc-500 uppercase">Speed</p>
+                      <div className="flex gap-1.5 overflow-x-auto px-3 pb-1">
+                        {SPEEDS.map((r) => (
+                          <button
+                            key={r}
+                            type="button"
+                            onClick={() => chooseSpeed(r)}
+                            aria-pressed={speed === r}
+                            className={`min-h-11 min-w-14 flex-none rounded-full px-3 text-sm font-semibold tabular-nums ${speed === r ? "bg-white text-black" : "bg-white/10 text-zinc-200"}`}
+                          >
+                            {r === 1 ? "1x" : `${r}x`}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   <p className="px-4 pt-3 pb-1 text-xs font-semibold tracking-wide text-zinc-500 uppercase">Sleep timer</p>
                   {SLEEP_CHOICES.map((c) => (
                     <button key={c.id} type="button" onClick={() => chooseSleep(c.id)} className={item(sleep === c.id)}>
@@ -819,11 +879,12 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
                       </button>
                     </>
                   )}
+                  {!canFullscreen && <p className="px-4 pt-2 pb-3 text-xs text-zinc-500">For a bigger picture, turn the phone sideways.</p>}
                 </div>
               )}
             </div>
             {!kids && (
-              <div className="relative">
+              <div className="relative hidden sm:block">
                 <button
                   type="button"
                   onClick={() => setMenu(menu === "speed" ? "" : "speed")}
@@ -835,7 +896,7 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
                   {speed}x
                 </button>
                 {menu === "speed" && (
-                  <ul className={`${menuBox} w-36`}>
+                  <ul className={`${menuBox} sm:w-36`}>
                     {SPEEDS.map((r) => (
                       <li key={r}>
                         <button type="button" onClick={() => chooseSpeed(r)} className={item(speed === r)}>
@@ -849,19 +910,23 @@ export default function PlayerPage({ fileId }: { fileId: number }) {
               </div>
             )}
             {pipSupported && (
-              <CtrlButton big={kids} label="Picture in picture" onClick={pip}>
-                <rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
-                <rect x="12" y="11" width="7" height="6" rx="1" fill="currentColor" />
-              </CtrlButton>
+              <span className="hidden sm:contents">
+                <CtrlButton big={kids} label="Picture in picture" onClick={pip}>
+                  <rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                  <rect x="12" y="11" width="7" height="6" rx="1" fill="currentColor" />
+                </CtrlButton>
+              </span>
             )}
             {pb.next && (
               <CtrlButton big={kids} label={`Next: ${pb.next.label}`} onClick={goNext}>
                 <path d="M6 5.5v13l9-6.5zM17 5h2v14h-2z" fill="currentColor" />
               </CtrlButton>
             )}
-            <CtrlButton big={kids} label="Full screen" onClick={fullscreen}>
-              <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" strokeWidth="2" />
-            </CtrlButton>
+            {canFullscreen && (
+              <CtrlButton big={kids} label="Full screen" onClick={fullscreen}>
+                <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" strokeWidth="2" />
+              </CtrlButton>
+            )}
           </div>
         </div>
       </div>
