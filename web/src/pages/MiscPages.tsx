@@ -7,12 +7,13 @@ import LibraryPanel from "../LibraryPanel";
 import RemotePanel from "../RemotePanel";
 import SettingsPanel from "../SettingsPanel";
 import StatusPanel from "../StatusPanel";
+import UpdatePanel from "../UpdatePanel";
 import { Card } from "../ui";
 import UsersPanel from "../UsersPanel";
 
 function Page({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="gutter flex flex-col items-center gap-6 pt-20 pb-16 sm:pt-24">
+    <div className="gutter flex flex-col items-center gap-6 page-top pb-16">
       <h1 className="w-full max-w-3xl text-2xl font-bold sm:text-3xl">{title}</h1>
       {children}
     </div>
@@ -43,6 +44,7 @@ export function AdminPage({ me }: { me: User }) {
   return (
     <Page title="Admin">
       <StatusPanel />
+      <UpdatePanel />
       <RemotePanel />
       <LibraryPanel />
       <UsersPanel me={me} />

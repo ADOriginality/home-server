@@ -5,8 +5,8 @@
 # unzip the zip into a fresh folder, mount it under two different drive
 # letters with `subst`, and check /api/v1/health from each.
 #
-# Runs on main (merges, or started by hand) publish DriveFlix-drive.zip as a
-# GitHub Release. They skip the unit tests, which already passed on the
+# Runs on main (merges, or started by hand) publish DriveFlix-drive.zip, plus
+# DriveFlix.exe and its SHA-256 for the built in updater, as a GitHub Release. They skip the unit tests, which already passed on the
 # branch before the merge, but still run the Windows smoke test.
 #
 # Speed: no separate pull request runs (the branch push already covers the
@@ -217,8 +217,8 @@ jobs:
           {
             echo "DriveFlix $VERSION"
             echo
-            echo "Download DriveFlix-drive.zip and unzip it to the root of the drive."
-            echo "To update an existing drive, replace only DriveFlix.exe."
+            echo "New drive: download DriveFlix-drive.zip and unzip it to the root of the drive."
+            echo "Existing drive: open Admin, Updates and press Update now. Or replace DriveFlix.exe by hand with the one below."
             echo
             bash scripts/release-notes.sh "${{ github.sha }}"
             echo "## Build details"
@@ -227,7 +227,12 @@ jobs:
             echo "Bundled: $FFMPEG_VERSION"
             echo "ffmpeg zip sha256: $FFMPEG_HASH"
           } > notes.md
-          gh release create "$tag" DriveFlix-drive.zip \
+          # DriveFlix.exe on its own, with its SHA-256, is what a running
+          # DriveFlix downloads when the admin presses Update now.
+          cp dist/drive/DriveFlix/DriveFlix.exe DriveFlix.exe
+          sha256sum DriveFlix.exe | tr -d '*' > DriveFlix.exe.sha256
+          cat DriveFlix.exe.sha256
+          gh release create "$tag" DriveFlix-drive.zip DriveFlix.exe DriveFlix.exe.sha256 \
             --target "${{ github.sha }}" \
             --title "DriveFlix $VERSION" \
             --notes-file notes.md \
